@@ -123,6 +123,8 @@ export const createOrderSchema = z.object({
   // ── Delivery ──────────────────────────────────────────────────────────────
   deliveryAddress: deliveryAddressSchema.optional(),
   deliveryCost: z.number().min(0).optional(),
+  /** Cotización de envío firmada por /delivery/quote (Rapiboy). */
+  deliveryQuoteToken: z.string().max(2000).optional().nullable(),
   paymentMethod: z.enum(['mercadopago', 'kripton', 'transfer', 'cash']).optional().default('mercadopago'),
   baseTotal: z.number().min(0).optional(),
   surchargePercent: z.number().min(0).optional().default(0),

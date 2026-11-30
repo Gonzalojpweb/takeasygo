@@ -149,6 +149,7 @@ export default function CheckoutPaymentFooter() {
             city: deliveryAddress.city,
           },
           deliveryCost: deliveryQuote.cost,
+          deliveryQuoteToken: deliveryQuote.quoteToken ?? undefined,
         } : {}),
       }
 
@@ -188,6 +189,28 @@ export default function CheckoutPaymentFooter() {
         dispatch({ type: 'SET_ACTIVE_ORDER', orderNumber: data.activeOrderNumber })
         dispatch({ type: 'SET_LOADING', loading: false })
         return
+      }
+
+      // El envío cambió desde que se calculó: se muestra el nuevo y el cliente confirma de nuevo.
+      if (orderRes.status === 422) {
+        const data = await orderRes.clone().json().catch(() => null)
+        if (data?.errorCode === 'DELIVERY_PRICE_CHANGED' && data.deliveryQuote) {
+          dispatch({
+            type: 'SET_DELIVERY_QUOTE',
+            quote: {
+              loading: false,
+              cost: data.deliveryQuote.cost,
+              costTransfer: data.deliveryQuote.costTransfer ?? data.deliveryQuote.cost,
+              quoteToken: data.deliveryQuote.quoteToken ?? null,
+              distance: data.deliveryQuote.distance,
+              withinRange: true,
+              error: null,
+            },
+          })
+          dispatch({ type: 'SET_LOADING', loading: false })
+          toast.warning(data.error)
+          return
+        }
       }
 
       if (!orderRes.ok) {

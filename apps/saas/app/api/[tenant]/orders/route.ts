@@ -55,6 +55,7 @@ import { sendAdminPushNotification } from '@/lib/push'
 import PlatformConfig from '@/models/PlatformConfig'
 import { registerImpactEvent } from '@/lib/impact'
 import { calculateDeliveryCost } from '@/lib/geocode'
+import { addressFingerprint, rapiboyTransferBuffer, signDeliveryQuote, verifyDeliveryQuote } from '@/lib/delivery/quote-token'
 import PushSubscription from '@/models/PushSubscription'
 import Rating from '@/models/Rating'
 import webpush from 'web-push'
@@ -2061,15 +2062,68 @@ export async function POST(
     } | null
 
     if (isDeliveryOrder && body.deliveryAddress) {
-      const deliveryResult = await calculateDeliveryCost(
-        tenant._id.toString(),
-        body.locationId,
-        body.deliveryAddress,
-      )
+      // Cotización de Rapiboy firmada que vio el cliente (30/11/2026): si está
+      // vigente y es de esta sede y dirección, se cobra ESA (no se re-cotiza).
+      const signedQuote = verifyDeliveryQuote(body.deliveryQuoteToken, {
+        tenantId: tenant._id.toString(),
+        locationId: String(body.locationId),
+        address: body.deliveryAddress,
+      })
+      const rapiboyStillOn = signedQuote
+        ? (await Location.findById(body.locationId).select('rapiboyConfig.enabled').lean() as any)?.rapiboyConfig?.enabled === true
+        : false
+      const deliveryResult = signedQuote && rapiboyStillOn
+        ? {
+            withinRange: true,
+            distance: signedQuote.distance,
+            cost: signedQuote.cost,
+            range: null,
+            maxRangeKm: 0,
+            coordinates: { lat: signedQuote.lat, lng: signedQuote.lng },
+            provider: 'rapiboy' as const,
+            rapiboyCost: signedQuote.rapiboyCost,
+            error: undefined as string | undefined,
+          }
+        : await calculateDeliveryCost(
+            tenant._id.toString(),
+            body.locationId,
+            body.deliveryAddress,
+          )
       if (!deliveryResult.withinRange || !deliveryResult.coordinates) {
         return NextResponse.json({
           error: deliveryResult.error || 'La dirección está fuera del área de cobertura.',
         }, { status: 400 })
+      }
+      // Sin cotización firmada vigente se re-cotizó: si el envío cambió
+      // respecto de lo que vio el cliente, no se cobra otro importe sin avisar.
+      if (!signedQuote && typeof body.deliveryCost === 'number' && body.deliveryCost > 0
+        && deliveryResult.cost > 0 && deliveryResult.cost !== body.deliveryCost) {
+        let newQuoteToken: string | undefined
+        let newCostTransfer = deliveryResult.cost
+        if (deliveryResult.provider === 'rapiboy' && deliveryResult.rapiboyCost) {
+          const loc = await Location.findById(body.locationId).select('rapiboyConfig.transferBufferPercentage').lean() as any
+          newCostTransfer = deliveryResult.cost + rapiboyTransferBuffer(deliveryResult.rapiboyCost, loc?.rapiboyConfig?.transferBufferPercentage)
+          newQuoteToken = signDeliveryQuote({
+            tenantId: tenant._id.toString(),
+            locationId: String(body.locationId),
+            addr: addressFingerprint(body.deliveryAddress),
+            lat: deliveryResult.coordinates.lat,
+            lng: deliveryResult.coordinates.lng,
+            distance: deliveryResult.distance,
+            cost: deliveryResult.cost,
+            rapiboyCost: deliveryResult.rapiboyCost,
+          })
+        }
+        return NextResponse.json({
+          errorCode: 'DELIVERY_PRICE_CHANGED',
+          error: 'El costo de envío se actualizó. Revisá el nuevo total y confirmá de nuevo.',
+          deliveryQuote: {
+            cost: deliveryResult.cost,
+            costTransfer: newCostTransfer,
+            distance: deliveryResult.distance,
+            quoteToken: newQuoteToken ?? null,
+          },
+        }, { status: 422 })
       }
       deliveryCostCalc = deliveryResult.cost
       deliveryDistance = deliveryResult.distance
@@ -2085,9 +2139,8 @@ export async function POST(
       // ── Rapiboy: aplicar colchón de transferencia si corresponde ──
       if (deliveryResult.provider === 'rapiboy' && deliveryResult.rapiboyCost) {
         const loc = await Location.findById(body.locationId).select('rapiboyConfig').lean() as any
-        const bufferPct = loc?.rapiboyConfig?.transferBufferPercentage ?? 1.5
         const transferBuffer = paymentMethod === 'transfer'
-          ? Math.round(deliveryResult.rapiboyCost * (bufferPct / 100))
+          ? rapiboyTransferBuffer(deliveryResult.rapiboyCost, loc?.rapiboyConfig?.transferBufferPercentage)
           : 0
         // deliveryResult.cost ya incluye el margen de la sede (lo mismo que
         // vio el cliente al cotizar); el colchón se calcula sobre el costo real.

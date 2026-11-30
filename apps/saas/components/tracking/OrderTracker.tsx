@@ -113,6 +113,10 @@ initialReviewUrl?: string | null
   /** Premios canjeados con el pedido (nombre/pts/estado, sin código). */
   rewardRedemptions?: { storeItemId: string; name: string; imageUrl?: string | null; pointsUsed: number; status: string }[]
   orderTotal: number
+  /** Productos antes de descuentos (centavos). Para el desglose del resumen. */
+  orderSubtotal?: number
+  /** Envío cobrado al cliente (centavos). Se muestra como un solo «Envío». */
+  orderDeliveryCost?: number
   // ── Retorno de MercadoPago (?status=... en la query string) ──
   // Se pasa desde la página de tracking cuando el cliente volvió del checkout
   // de MP con un resultado. Sirve para mostrar el motivo real del rechazo.
@@ -216,6 +220,8 @@ export default function OrderTracker({
   orderItems,
   rewardRedemptions = [],
   orderTotal,
+  orderSubtotal,
+  orderDeliveryCost = 0,
   mpReturnOutcome = null,
   mpStatusDetail = null,
 }: Props) {
@@ -1422,6 +1428,32 @@ export default function OrderTracker({
               </div>
             ))}
           </div>
+          {/* Desglose (30/11/2026): el cliente ve productos, descuentos y UN solo
+              «Envío». Nunca la composición del envío (proveedor, comisión, colchón). */}
+          {(orderDeliveryCost > 0 || (orderSubtotal != null && orderSubtotal !== orderTotal)) && (() => {
+            const productos = orderSubtotal ?? Math.max(0, orderTotal - orderDeliveryCost)
+            const descuentos = Math.max(0, productos + orderDeliveryCost - orderTotal)
+            return (
+              <div className="border-t mt-3 pt-3 space-y-1.5 text-sm" style={{ borderColor: primaryColor + '20' }}>
+                <div className="flex justify-between opacity-70">
+                  <span>Productos</span>
+                  <span>${toPesos(productos).toLocaleString('es-AR')}</span>
+                </div>
+                {descuentos > 0 && (
+                  <div className="flex justify-between opacity-70">
+                    <span>Descuentos</span>
+                    <span>−${toPesos(descuentos).toLocaleString('es-AR')}</span>
+                  </div>
+                )}
+                {orderDeliveryCost > 0 && (
+                  <div className="flex justify-between opacity-70">
+                    <span>Envío</span>
+                    <span>${toPesos(orderDeliveryCost).toLocaleString('es-AR')}</span>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
           <div className="border-t mt-3 pt-3 flex justify-between font-bold"
             style={{ borderColor: primaryColor + '20' }}>
             <span>Total</span>
