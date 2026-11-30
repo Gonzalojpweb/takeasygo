@@ -581,6 +581,8 @@ export interface IOrder extends Document {
       quoteStatus: 'none' | 'pending_customer_accept' | 'accepted' | 'rejected' | 'expired'
       /** Nuevo precio de Rapiboy en re-cotización (centavos). @storedAs cents */
       pendingQuoteCost: number
+      /** Envío nuevo que se le propone al cliente (Rapiboy + margen + colchón). Lo único que ve el cliente. @storedAs cents */
+      pendingQuoteCustomerCost?: number
       /** Fecha/hora de la re-cotización */
       pendingQuoteTimestamp: Date | null
       /** Tracking encriptado de Rapiboy (consultas por TrackingEncriptado). */
@@ -836,6 +838,7 @@ const DeliveryProviderSchema = new Schema({
       quoteStatus:       { type: String, enum: ['none', 'pending_customer_accept', 'accepted', 'rejected', 'expired'], default: 'none' },
       /** @storedAs cents */
       pendingQuoteCost:  { type: Number, default: 0 },
+      pendingQuoteCustomerCost: { type: Number, default: 0 },
       pendingQuoteTimestamp: { type: Date, default: null },
       trackingEncriptado: { type: String, default: '' },
       estado:            { type: Number, default: null },

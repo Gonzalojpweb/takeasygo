@@ -228,7 +228,6 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
     distance: number
     withinRange: boolean
     error: string | null
-    costTransfer?: number
     quoteToken?: string | null
   }>({ loading: false, cost: 0, distance: 0, withinRange: false, error: null })
   const [deliveryConfirmed, setDeliveryConfirmed] = useState(false)
@@ -236,7 +235,7 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
   // Reset delivery quote when address changes
   useEffect(() => {
     if (deliveryQuote.cost > 0 || deliveryQuote.error) {
-      setDeliveryQuote({ loading: false, cost: 0, costTransfer: 0, quoteToken: null, distance: 0, withinRange: false, error: null })
+      setDeliveryQuote({ loading: false, cost: 0, quoteToken: null, distance: 0, withinRange: false, error: null })
       setDeliveryConfirmed(false)
     }
   }, [deliveryAddress])
@@ -268,7 +267,7 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
         ), { duration: Infinity, className: 'dark:bg-zinc-900 dark:text-white bg-white text-zinc-900 border border-zinc-200 dark:border-zinc-700' })
         return
       }
-      setDeliveryQuote({ loading: false, cost: data.cost, costTransfer: data.costTransfer ?? data.cost, quoteToken: data.quoteToken ?? null, distance: data.distance, withinRange: true, error: null })
+      setDeliveryQuote({ loading: false, cost: data.cost, quoteToken: data.quoteToken ?? null, distance: data.distance, withinRange: true, error: null })
       setDeliveryConfirmed(true)
       toast.success('Costo de envío calculado')
     } catch {
@@ -697,10 +696,8 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
     setUpsellHints(prev => prev.filter(h => h._id !== item._id))
   }
 
-  // Un solo «Envío» para el cliente: con transferencia ya incluye el colchón de Rapiboy.
-  const deliveryCost = deliveryMode && deliveryQuote.withinRange
-    ? (selectedPaymentMethod === 'transfer' && deliveryQuote.costTransfer ? deliveryQuote.costTransfer : deliveryQuote.cost)
-    : 0
+  // Un solo «Envío» para el cliente, igual en todos los medios de pago.
+  const deliveryCost = deliveryMode && deliveryQuote.withinRange ? deliveryQuote.cost : 0
   const baseTotal = Math.max(0, subtotal - discountAmount) + deliveryCost
   const activeTotalFees = selectedPaymentMethod
     ? (paymentTotalFees[selectedPaymentMethod] ?? 0)
@@ -822,7 +819,6 @@ async function handleSubmit(e: React.FormEvent) {
         setDeliveryQuote({
           loading: false,
           cost: data.deliveryQuote.cost,
-          costTransfer: data.deliveryQuote.costTransfer ?? data.deliveryQuote.cost,
           quoteToken: data.deliveryQuote.quoteToken ?? null,
           distance: data.deliveryQuote.distance,
           withinRange: true,

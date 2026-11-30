@@ -287,7 +287,10 @@ describe('rapiboy-price-accept — exige x-tracking-token (GET y POST)', () => {
       orderParams(order._id.toString())
     )
     expect(res.status).toBe(409)
-    expect((await res.json()).pendingQuoteCost).toBe(6200)
+    // 30/11/2026: al cliente nunca le llega el precio de Rapiboy, solo el envío con todo incluido.
+    const body = await res.json()
+    expect(body.pendingQuoteCost).toBeUndefined()
+    expect(body.pendingQuoteCustomerCost).toBeGreaterThan(6200)
     const fresh = await Order.findById(order._id)
     expect(fresh!.deliveryProvider!.rapiboy!.pendingQuoteCost).toBe(6200)
     expect(fresh!.deliveryProvider!.rapiboy!.quoteStatus).toBe('pending_customer_accept')

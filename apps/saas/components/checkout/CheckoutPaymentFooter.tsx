@@ -200,7 +200,6 @@ export default function CheckoutPaymentFooter() {
             quote: {
               loading: false,
               cost: data.deliveryQuote.cost,
-              costTransfer: data.deliveryQuote.costTransfer ?? data.deliveryQuote.cost,
               quoteToken: data.deliveryQuote.quoteToken ?? null,
               distance: data.deliveryQuote.distance,
               withinRange: true,

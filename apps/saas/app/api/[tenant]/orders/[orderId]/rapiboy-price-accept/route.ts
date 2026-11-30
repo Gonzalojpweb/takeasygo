@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { cotizarOnDemand } from '@/lib/rapiboy/client'
 import { buildTripParams, createTripForOrder, notifyQuoteRejected, rapiboyConfigFromLocation, recordCreatedTrip } from '@/lib/rapiboy/trips'
 import { rateLimit } from '@/lib/rateLimit'
+import { rapiboyCustomerPrice } from '@/lib/delivery/quote-token'
 
 const ACCEPT_WINDOW_MS = 15 * 60 * 1000 // 15 minutos
 
@@ -53,12 +54,12 @@ export async function GET(
       ? (Date.now() - new Date(rapiboy.pendingQuoteTimestamp).getTime()) > ACCEPT_WINDOW_MS
       : false
 
+    // 30/11/2026: al cliente solo le llegan envíos con todo incluido (nunca el
+    // precio de Rapiboy, el margen ni el colchón).
     return NextResponse.json({
       quoteStatus: rapiboy.quoteStatus,
-      checkoutCost: rapiboy.checkoutCost,
-      pendingQuoteCost: rapiboy.pendingQuoteCost,
+      pendingQuoteCustomerCost: rapiboy.pendingQuoteCustomerCost ?? 0,
       pendingQuoteTimestamp: rapiboy.pendingQuoteTimestamp,
-      transferBuffer: rapiboy.transferBuffer,
       chargedToCustomer: rapiboy.chargedToCustomer,
       isPending,
       hasExpired,
@@ -153,12 +154,14 @@ export async function POST(
     try {
       const cotizacion = await cotizarOnDemand(tripParams.origen, tripParams.destino, rapiboyCfg)
       if (cotizacion.precio > rapiboy.pendingQuoteCost) {
+        const newCustomerCost = rapiboyCustomerPrice(cotizacion.precio, location?.rapiboyConfig)
         order.deliveryProvider!.rapiboy!.pendingQuoteCost = cotizacion.precio
+        order.deliveryProvider!.rapiboy!.pendingQuoteCustomerCost = newCustomerCost
         order.deliveryProvider!.rapiboy!.pendingQuoteTimestamp = new Date()
         await order.save()
         return NextResponse.json({
           error: 'El costo del envío cambió otra vez',
-          pendingQuoteCost: cotizacion.precio,
+          pendingQuoteCustomerCost: newCustomerCost,
         }, { status: 409 })
       }
 

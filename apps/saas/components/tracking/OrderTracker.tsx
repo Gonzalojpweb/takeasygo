@@ -245,7 +245,6 @@ export default function OrderTracker({
   const [rapiboyPhase, setRapiboyPhase] = useState<string | null>(null)
   // ── Rapiboy price acceptance ──────────────────────────────────────
   const [rapiboyQuoteStatus, setRapiboyQuoteStatus] = useState<string>('none')
-  const [rapiboyCheckoutCost, setRapiboyCheckoutCost] = useState(0)
   const [rapiboyPendingQuoteCost, setRapiboyPendingQuoteCost] = useState(0)
   const [rapiboyPendingQuoteTimestamp, setRapiboyPendingQuoteTimestamp] = useState<string | null>(null)
   const [rapiboyChargedToCustomer, setRapiboyChargedToCustomer] = useState(0)
@@ -338,8 +337,8 @@ export default function OrderTracker({
       if (res.status === 409) {
         // El costo volvió a cambiar al re-cotizar: mostrar el nuevo y reiniciar el plazo.
         const data = await res.json().catch(() => ({}))
-        if (typeof data.pendingQuoteCost === 'number') {
-          setRapiboyPendingQuoteCost(data.pendingQuoteCost)
+        if (typeof data.pendingQuoteCustomerCost === 'number') {
+          setRapiboyPendingQuoteCost(data.pendingQuoteCustomerCost)
           setRapiboyPendingQuoteTimestamp(new Date().toISOString())
         }
         toast.info('El costo del envío cambió otra vez. Revisalo y confirmá.')
@@ -440,8 +439,7 @@ export default function OrderTracker({
       setDeliveryProviderTrackingUrl(data.deliveryProvider?.rapiboy?.trackingUrl ?? null)
       setRapiboyPhase(data.deliveryProvider?.rapiboy?.phase ?? null)
       setRapiboyQuoteStatus(data.deliveryProvider?.rapiboy?.quoteStatus ?? 'none')
-      setRapiboyCheckoutCost(data.deliveryProvider?.rapiboy?.checkoutCost ?? 0)
-      setRapiboyPendingQuoteCost(data.deliveryProvider?.rapiboy?.pendingQuoteCost ?? 0)
+      setRapiboyPendingQuoteCost(data.deliveryProvider?.rapiboy?.pendingQuoteCustomerCost ?? 0)
       setRapiboyPendingQuoteTimestamp(data.deliveryProvider?.rapiboy?.pendingQuoteTimestamp ?? null)
       setRapiboyChargedToCustomer(data.deliveryProvider?.rapiboy?.chargedToCustomer ?? 0)
       if (data.payment) {
@@ -1029,7 +1027,7 @@ export default function OrderTracker({
             <h3 className="font-bold text-base text-amber-900 mb-2">Costo de envío actualizado</h3>
             <p className="text-sm text-amber-800 mb-3">
               Tu envío original era de <strong>${toPesos(rapiboyChargedToCustomer).toLocaleString('es-AR')}</strong>.
-              Due a tráfico, el costo real es <strong>${toPesos(rapiboyPendingQuoteCost).toLocaleString('es-AR')}</strong>.
+              Por demanda en la zona, el nuevo envío es de <strong>${toPesos(rapiboyPendingQuoteCost).toLocaleString('es-AR')}</strong>.
             </p>
             {rapiboyCountdown && rapiboyCountdown !== 'Expirado' && (
               <p className="text-xs text-amber-700 font-semibold mb-4">

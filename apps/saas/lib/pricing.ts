@@ -206,9 +206,11 @@ export function calculateFinalTotal(
   // cobrado + lo descontado a precio de lista. El recargo al cliente sigue
   // saliendo de lo que paga. MP rechaza un marketplace_fee mayor que el cobro:
   // tope en el total (solo con descuentos extremos).
+  // 30/11/2026: la parte del envío que es de TakeasyGO (Rapiboy) no lleva
+  // comisión encima (igual que en transferencia/efectivo).
   const platformFeeAmount = Math.min(
     finalTotal,
-    Math.ceil((finalTotal + commissionListGapAmount) * platformFee) + deliveryPlatformFeeAmount
+    Math.ceil((Math.max(0, finalTotal - deliveryPlatformFeeAmount) + commissionListGapAmount) * platformFee) + deliveryPlatformFeeAmount
   )
 
   return {
@@ -229,4 +231,27 @@ export function calculateFinalTotal(
 export function deliveryPlatformFeeOf(rapiboyCostCents: number, percent: number): number {
   if (!(rapiboyCostCents > 0) || !(percent > 0)) return 0
   return Math.round(rapiboyCostCents * (percent / 100))
+}
+
+/**
+ * 30/11/2026 — REGLA del dueño (envío Rapiboy). TakeasyGO le paga el viaje a
+ * Rapiboy y el cliente paga SIEMPRE el mismo envío en todos los medios:
+ * Rapiboy + margen de la sede + colchón. De ese envío, lo que es de TakeasyGO
+ * (centavos):
+ *  - Mercado Pago / Kripton / transferencia: el envío ENTERO (va en el split
+ *    de MP o en el saldo semanal).
+ *  - Efectivo: el cliente le paga el envío al local; TakeasyGO recupera el
+ *    costo de Rapiboy y gana solo el colchón (Rapiboy + colchón en el saldo
+ *    semanal). El margen queda para el comercio.
+ * Nunca se le muestra al comercio ni al cliente esta composición.
+ */
+export function rapiboyTakeasygoShare(
+  paymentMethod: string | null | undefined,
+  d: { chargedToCustomer: number; rapiboyCost: number; buffer: number },
+): number {
+  const charged = Math.max(0, Math.round(d.chargedToCustomer || 0))
+  if (paymentMethod === 'cash') {
+    return Math.min(charged, Math.max(0, Math.round((d.rapiboyCost || 0) + (d.buffer || 0))))
+  }
+  return charged
 }

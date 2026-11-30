@@ -1,19 +1,19 @@
 // ============================================================================
 // Desglose de envíos Rapiboy (superadmin)
 // ============================================================================
-// Cómo se reparte lo que paga el cliente por un envío Rapiboy:
+// Cómo se reparte lo que paga el cliente por un envío Rapiboy (30/11/2026):
 //
 //   Envío cobrado al cliente = costo Rapiboy (cotizado en el checkout)
-//                            + comisión de envío TakeasyGO (% de la sede)
-//                            + colchón (solo transferencia)
+//                            + margen de la sede + colchón (todos los medios)
 //
-//  · La comisión de envío de TakeasyGO queda FIJA en el checkout y se cobra
-//    junto con la comisión del pedido: en Mercado Pago, dentro del split
-//    (marketplace_fee); en transferencia/efectivo, en el saldo semanal.
-//  · Rapiboy le factura al comercio (el token es de la sede). El costo real
-//    del viaje se conoce al pedir el repartidor; si baja o sobra colchón, la
-//    diferencia es del comercio; si sube, la absorbe el comercio (o el cliente
-//    si acepta el precio nuevo). TakeasyGO nunca pone plata.
+//  · Rapiboy le factura a TakeasyGO (cuenta de TakeasyGO). Parte del envío
+//    que es de TakeasyGO (payment.deliveryPlatformFeeAmount, lib/pricing
+//    rapiboyTakeasygoShare): MP/Kripton/transferencia → el envío entero (split
+//    o saldo semanal); efectivo → Rapiboy + colchón (el margen queda para el
+//    comercio).
+//  · Resultado de TakeasyGO en el envío = su parte − costo real del viaje.
+//  · Esta composición es SOLO para el superadmin: el comercio y el cliente
+//    nunca ven el costo de Rapiboy ni el margen.
 // ============================================================================
 
 export interface RapiboyOrderLike {
@@ -69,11 +69,13 @@ export interface RapiboyBreakdownRow {
   orderFeeCents: number
   /** Comisión total de TakeasyGO = pedido + envío. @storedAs cents */
   totalFeeCents: number
-  /**
-   * Lo que le queda al comercio del envío después de pagar a Rapiboy y la
-   * comisión de envío. Negativo = el comercio absorbió una suba. @storedAs cents
-   */
+  /** Lo que le queda al comercio del envío (efectivo: el margen; resto: 0). @storedAs cents */
   merchantDeliveryResultCents: number
+  /**
+   * Resultado de TakeasyGO en el envío: su parte − costo real del viaje.
+   * Negativo = TakeasyGO absorbió una suba. @storedAs cents
+   */
+  takeasygoDeliveryResultCents: number
   collection: CollectionChannel
 }
 
@@ -88,6 +90,7 @@ export interface RapiboyBreakdown {
     orderFeeCents: number
     totalFeeCents: number
     merchantDeliveryResultCents: number
+    takeasygoDeliveryResultCents: number
     viaMpSplitCents: number
     viaWeeklyBalanceCents: number
     notCollectedCents: number
@@ -131,7 +134,8 @@ export function breakdownRow(o: RapiboyOrderLike, tenant?: { name: string; slug:
     deliveryFeePercent: n(r.platformFeePercent),
     orderFeeCents: Math.max(0, totalFee - deliveryFee),
     totalFeeCents: totalFee,
-    merchantDeliveryResultCents: charged - deliveryFee - (actual ?? quoted),
+    merchantDeliveryResultCents: Math.max(0, charged - deliveryFee),
+    takeasygoDeliveryResultCents: deliveryFee - (actual ?? quoted),
     collection: collectionChannelOf(o),
   }
 }
@@ -153,6 +157,7 @@ export function buildRapiboyBreakdown(
       orderFeeCents: sum((r) => r.orderFeeCents),
       totalFeeCents: sum((r) => r.totalFeeCents),
       merchantDeliveryResultCents: sum((r) => r.merchantDeliveryResultCents),
+      takeasygoDeliveryResultCents: sum((r) => r.takeasygoDeliveryResultCents),
       viaMpSplitCents: sum((r) => (r.collection === 'mp_split' ? r.totalFeeCents : 0)),
       viaWeeklyBalanceCents: sum((r) => (r.collection === 'weekly_balance' ? r.totalFeeCents : 0)),
       notCollectedCents: sum((r) => (r.collection === 'not_collected' ? r.totalFeeCents : 0)),

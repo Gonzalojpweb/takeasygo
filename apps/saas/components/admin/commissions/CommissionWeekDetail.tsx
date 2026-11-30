@@ -121,12 +121,13 @@ export default function CommissionWeekDetail({ tenantSlug, weekKey, canPay }: { 
           <Row label="Pedidos por transferencia (delivery)" value={String(t.orders)} />
           <Row label="Total que te transfirieron los clientes" value={pesos(t.totalPaidCents)} />
           <Row label="Tus productos (precio de carta)" value={pesos(t.productsCents)} strong />
-          <Row label="Envíos" value={pesos(t.deliveryCents)} />
-          <Row label="Comisión TakeasyGO de la semana" value={pesos(t.commissionCents)} strong />
-          {(t.deliveryPlatformFeeCents ?? 0) > 0 && <Row label="…de la cual es por gestión de envíos Rapiboy (incluida en el envío)" value={pesos(t.deliveryPlatformFeeCents)} />}
+          <Row label="Envíos cobrados a tus clientes" value={pesos(t.deliveryCents)} />
+          <Row label="Comisión TakeasyGO de la semana" value={pesos(t.orderCommissionCents ?? t.commissionCents)} strong />
           {t.paidByCustomerCents > 0 && <Row label="…de la cual pagaron los clientes (cargo por usar la app)" value={pesos(t.paidByCustomerCents)} />}
           {t.paidByRestaurantCents > 0 && <Row label="…de la cual salió del total de los pedidos" value={pesos(t.paidByRestaurantCents)} />}
           {t.unknownOriginCents > 0 && <Row label="…de pedidos anteriores al desglose" value={pesos(t.unknownOriginCents)} />}
+          {(t.deliveryPlatformFeeCents ?? 0) > 0 && <Row label="Envíos" value={pesos(t.deliveryPlatformFeeCents)} />}
+          {(t.deliveryPlatformFeeCents ?? 0) > 0 && <Row label="Total a pagar a TakeasyGO" value={pesos(t.commissionCents)} strong />}
         </dl>
         {t.paidByCustomerCents > 0 && t.paidByRestaurantCents === 0 && t.unknownOriginCents === 0 && (
           <p className={cn('rounded-xl border-2 p-3 text-sm', TONE.ok)}>
@@ -173,7 +174,7 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 }
 
 function Ticket({ t }: { t: CommissionTicket }) {
-  const msg = originMessage(t.origin, { commissionCents: t.commissionCents, byCustomerCents: t.paidByCustomerCents, byRestaurantCents: t.paidByRestaurantCents })
+  const msg = originMessage(t.origin, { commissionCents: t.orderCommissionCents ?? t.commissionCents, byCustomerCents: t.paidByCustomerCents, byRestaurantCents: t.paidByRestaurantCents })
   const ownSurcharge = t.merchantSurchargeCents ?? 0
   return (
     <li className="break-inside-avoid space-y-3 rounded-2xl border-2 border-border bg-card p-4 font-mono text-sm">
@@ -201,13 +202,13 @@ function Ticket({ t }: { t: CommissionTicket }) {
         <Line label="Total que te transfirió el cliente" value={pesos(t.totalPaidCents)} strong />
       </dl>
       <dl className="space-y-0.5 border-t border-dashed border-border pt-2">
+        <Line label="Comisión TakeasyGO" value={pesos(t.orderCommissionCents ?? t.commissionCents)} strong={!(t.deliveryPlatformFeeCents > 0)} />
         {(t.deliveryPlatformFeeCents ?? 0) > 0 && (
           <>
-            <Line label="Comisión sobre el pedido" value={pesos(t.commissionCents - t.deliveryPlatformFeeCents)} />
-            <Line label="Comisión por gestión del envío" value={pesos(t.deliveryPlatformFeeCents)} />
+            <Line label="Envíos" value={pesos(t.deliveryPlatformFeeCents)} />
+            <Line label="Total a pagar a TakeasyGO" value={pesos(t.commissionCents)} strong />
           </>
         )}
-        <Line label="Comisión TakeasyGO" value={pesos(t.commissionCents)} strong />
         {(t.listPriceGapCents ?? 0) > 0 && (
           <p className="text-[11px] leading-snug text-muted-foreground">
             La comisión se calcula sobre el precio de lista: tus promos y descuentos de este pedido ({pesos(t.listPriceGapCents)}) no la bajan.

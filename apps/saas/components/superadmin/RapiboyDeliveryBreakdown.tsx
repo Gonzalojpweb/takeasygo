@@ -72,10 +72,11 @@ export default function RapiboyDeliveryBreakdown() {
       <details className="rounded-xl border border-border bg-muted/40 p-3 text-sm">
         <summary className="flex cursor-pointer items-center gap-2 font-semibold"><Info size={14} aria-hidden /> Cómo se arma cada envío</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
-          <li><b>Envío cobrado al cliente</b> = costo de Rapiboy (cotizado en el checkout) + <b>comisión de envío TakeasyGO</b> (el % de la sede) + colchón (solo transferencia).</li>
-          <li><b>Comisión TakeasyGO del pedido</b> = el % normal sobre productos + envío (Mercado Pago y transferencia por igual).</li>
-          <li>La comisión total (pedido + envío) se cobra <b>sola en el split</b> de Mercado Pago, o entra en el <b>saldo semanal</b> que el comercio paga en transferencia y efectivo.</li>
-          <li>Rapiboy le factura al comercio. El <b>costo real</b> se conoce al pedir el repartidor: si baja o sobra colchón, la diferencia queda al comercio; si sube, la absorbe el comercio (o el cliente si acepta el precio nuevo). La comisión de TakeasyGO no cambia.</li>
+          <li><b>Envío cobrado al cliente</b> = costo de Rapiboy (cotizado en el checkout) + margen de la sede + colchón. Es el mismo en todos los medios de pago.</li>
+          <li>Rapiboy le factura a <b>TakeasyGO</b>. Parte del envío de TakeasyGO: con Mercado Pago y transferencia, <b>el envío entero</b>; con efectivo, <b>Rapiboy + colchón</b> (el margen queda para el comercio).</li>
+          <li>Se cobra en el <b>split</b> de Mercado Pago o en el <b>saldo semanal</b> (transferencia y efectivo), junto con la comisión del pedido.</li>
+          <li><b>Resultado TakeasyGO</b> = su parte del envío − costo real del viaje. Si Rapiboy sube al pedir el repartidor, la suba sale de ahí.</li>
+          <li>Esta composición es solo para el superadmin: el comercio ve una línea «Envíos» y el cliente un solo «Envío».</li>
         </ul>
       </details>
 
@@ -90,14 +91,15 @@ export default function RapiboyDeliveryBreakdown() {
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Envíos" value={String(t.orders)} />
             <Stat label="Cobrado por envíos" value={money(t.deliveryChargedCents)} />
-            <Stat label="Para Rapiboy (lo paga el comercio)" value={money(t.rapiboyCents)} />
-            <Stat label="Comisión de envío TakeasyGO" value={money(t.deliveryFeeCents)} strong />
+            <Stat label="Para Rapiboy (lo paga TakeasyGO)" value={money(t.rapiboyCents)} />
+            <Stat label="Parte del envío de TakeasyGO" value={money(t.deliveryFeeCents)} strong />
+            <Stat label="Resultado TakeasyGO en envíos" value={money(t.takeasygoDeliveryResultCents)} strong />
             <Stat label="Comisión TakeasyGO sobre los pedidos" value={money(t.orderFeeCents)} />
             <Stat label="Comisión TakeasyGO total" value={money(t.totalFeeCents)} strong />
             <Stat label="…cobrada sola en el split" value={money(t.viaMpSplitCents)} />
             <Stat label="…en saldo semanal de comercios" value={money(t.viaWeeklyBalanceCents)} />
-            <Stat label="Colchones de transferencia" value={money(t.bufferCents)} />
-            <Stat label="Resultado del envío para los comercios" value={money(t.merchantDeliveryResultCents)} />
+            <Stat label="Colchones" value={money(t.bufferCents)} />
+            <Stat label="Margen que quedó a comercios (efectivo)" value={money(t.merchantDeliveryResultCents)} />
             {t.notCollectedCents > 0 && <Stat label="Sin cobrar (sin pago o cancelados)" value={money(t.notCollectedCents)} />}
           </dl>
           {data.truncated && <p className="text-xs text-muted-foreground">Se muestran los 1000 pedidos más recientes; acotá el período para ver todo.</p>}
@@ -112,10 +114,10 @@ export default function RapiboyDeliveryBreakdown() {
                   <th className="px-3 py-2 text-right">Envío cobrado</th>
                   <th className="px-3 py-2 text-right">Rapiboy (checkout → real)</th>
                   <th className="px-3 py-2 text-right">Colchón</th>
-                  <th className="px-3 py-2 text-right">Comisión envío</th>
+                  <th className="px-3 py-2 text-right">Parte TakeasyGO</th>
                   <th className="px-3 py-2 text-right">Comisión pedido</th>
                   <th className="px-3 py-2 text-right">Total TakeasyGO</th>
-                  <th className="px-3 py-2 text-right">Resultado comercio</th>
+                  <th className="px-3 py-2 text-right">Resultado TakeasyGO</th>
                   <th className="px-3 py-2">Cobro</th>
                 </tr>
               </thead>
@@ -140,7 +142,10 @@ export default function RapiboyDeliveryBreakdown() {
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">{money(r.orderFeeCents)}</td>
                     <td className="px-3 py-2 text-right font-bold tabular-nums">{money(r.totalFeeCents)}</td>
-                    <td className={`px-3 py-2 text-right tabular-nums ${r.merchantDeliveryResultCents < 0 ? 'text-red-700 dark:text-red-300' : ''}`}>{money(r.merchantDeliveryResultCents)}</td>
+                    <td className={`px-3 py-2 text-right tabular-nums ${r.takeasygoDeliveryResultCents < 0 ? 'text-red-700 dark:text-red-300' : ''}`}>
+                      {money(r.takeasygoDeliveryResultCents)}
+                      {r.merchantDeliveryResultCents > 0 && <div className="text-xs text-muted-foreground">comercio {money(r.merchantDeliveryResultCents)}</div>}
+                    </td>
                     <td className="px-3 py-2">
                       <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${COLLECTION_LABEL[r.collection].cls}`}>{COLLECTION_LABEL[r.collection].label}</span>
                     </td>

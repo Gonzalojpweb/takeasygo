@@ -1,6 +1,7 @@
 import { connectDB } from '@/lib/mongoose'
 import Location from '@/models/Location'
 import { cotizarOnDemand, RapiboyError, type RapiboyConfig, type RapiboyCoord } from '@/lib/rapiboy/client'
+import { rapiboyCustomerPrice, rapiboyTransferBuffer } from '@/lib/delivery/quote-token'
 
 // ── In-memory cache for geocoding results ─────────────────────────────────
 const geocodeCache = new Map<string, { lat: number; lng: number; expiresAt: number }>()
@@ -225,6 +226,8 @@ export async function calculateDeliveryCost(
   errorCode?: string
   provider?: 'own' | 'rapiboy'
   rapiboyCost?: number
+  /** Colchón sobre el precio de Rapiboy (centavos), ya incluido en `cost`. */
+  rapiboyBuffer?: number
   rapiboyVigencia?: number
 }> {
   await connectDB()
@@ -328,20 +331,22 @@ export async function calculateDeliveryCost(
         const destino: RapiboyCoord = { lat: coordinates.lat, lng: coordinates.lng, address: `${address.street} ${address.number}, ${address.city}` }
         const cotizacion = await cotizarOnDemand(origen, destino, rapiboyConfig)
 
-        const margen = location.rapiboyConfig.margen ?? 0
-        const costConMargen = Math.round(cotizacion.precio * (1 + margen / 100))
-
-        console.log(`[geocode] Rapiboy cotización OK: precio=${cotizacion.precio}, margen=${margen}%, costFinal=${costConMargen}`)
+        // 30/11/2026: el cliente paga SIEMPRE el mismo envío, en todos los
+        // medios de pago: Rapiboy + margen + colchón (lib/pricing
+        // rapiboyTakeasygoShare decide qué parte es de TakeasyGO).
+        const buffer = rapiboyTransferBuffer(cotizacion.precio, location.rapiboyConfig.transferBufferPercentage)
+        const costFinal = rapiboyCustomerPrice(cotizacion.precio, location.rapiboyConfig)
 
         return {
           withinRange: true,
           distance,
-          cost: costConMargen,
+          cost: costFinal,
           range: null,
           maxRangeKm,
           coordinates,
           provider: 'rapiboy',
           rapiboyCost: cotizacion.precio,
+          rapiboyBuffer: buffer,
           rapiboyVigencia: cotizacion.vigencia,
         }
       } catch (err) {

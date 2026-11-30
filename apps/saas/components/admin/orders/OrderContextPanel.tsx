@@ -1063,10 +1063,10 @@ interface RapiboyPanelData {
   trackingUrl?: string
   driverName?: string
   quoteStatus?: string
-  pendingQuoteCost?: number
+  /** Envío nuevo propuesto al cliente (con todo incluido). */
+  pendingQuoteCustomerCost?: number
   pendingQuoteTimestamp?: string | null
   chargedToCustomer?: number
-  checkoutCost?: number
   fallbackAt?: string | null
   fallbackReason?: string
 }
@@ -1098,7 +1098,7 @@ function RapiboyQuoteNotice({ rapiboy, type }: { rapiboy: RapiboyPanelData | nul
       <div className={`mx-4 my-2 rounded-xl border p-3 text-xs ${expired ? 'border-red-300 bg-red-50 text-red-900' : 'border-sky-300 bg-sky-50 text-sky-900'}`}>
         <p className="font-bold">{expired ? 'El cliente no respondió el nuevo costo de envío' : 'Esperando que el cliente acepte el nuevo costo de envío'}</p>
         <p className="mt-0.5">
-          Rapiboy cotizó {pesos(rapiboy.pendingQuoteCost)} (el cliente pagó {pesos(rapiboy.chargedToCustomer || rapiboy.checkoutCost)}).
+          Envío nuevo: {pesos(rapiboy.pendingQuoteCustomerCost)} (el cliente pagó {pesos(rapiboy.chargedToCustomer)}).
           {expired ? ' Repartilo con tu flota o comunicate con el cliente.' : minutesLeft !== null ? ` Le quedan ${minutesLeft} min para responder.` : ''}
         </p>
       </div>

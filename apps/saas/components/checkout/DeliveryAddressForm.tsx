@@ -80,7 +80,6 @@ export default function DeliveryAddressForm() {
         quote: {
           loading: false,
           cost: data.cost,
-          costTransfer: data.costTransfer ?? data.cost,
           quoteToken: data.quoteToken ?? null,
           distance: data.distance,
           withinRange: true,
@@ -155,7 +154,7 @@ export default function DeliveryAddressForm() {
       {deliveryConfirmed && deliveryQuote.withinRange && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
           <p className="text-sm text-emerald-800 font-semibold flex items-center gap-2">
-            <span>🚚</span> Envío: <span className="text-base">${toPesos(state.selectedPaymentMethod === 'transfer' && deliveryQuote.costTransfer ? deliveryQuote.costTransfer : deliveryQuote.cost).toLocaleString('es-AR')}</span>
+            <span>🚚</span> Envío: <span className="text-base">${toPesos(deliveryQuote.cost).toLocaleString('es-AR')}</span>
             {/* <span className="text-xs text-emerald-600 font-normal">({deliveryQuote.distance} km)</span> */}
           </p>
         </div>
