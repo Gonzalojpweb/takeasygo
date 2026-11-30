@@ -31,6 +31,10 @@ export interface DeliveryAddress {
 export interface DeliveryQuote {
   loading: boolean
   cost: number
+  /** Envío si paga por transferencia (Rapiboy suma un colchón; el cliente ve un solo «Envío»). */
+  costTransfer?: number
+  /** Cotización firmada: el pedido cobra exactamente este envío. */
+  quoteToken?: string | null
   distance: number
   withinRange: boolean
   error: string | null
@@ -728,7 +732,7 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
   useEffect(() => {
     const s = stateRef.current
     if (s.deliveryQuote.cost > 0 || s.deliveryQuote.error) {
-      dispatch({ type: 'SET_DELIVERY_QUOTE', quote: { loading: false, cost: 0, distance: 0, withinRange: false, error: null } })
+      dispatch({ type: 'SET_DELIVERY_QUOTE', quote: { loading: false, cost: 0, costTransfer: 0, quoteToken: null, distance: 0, withinRange: false, error: null } })
       dispatch({ type: 'SET_DELIVERY_CONFIRMED', confirmed: false })
     }
   }, [state.deliveryAddress])
@@ -835,7 +839,13 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
     && missingPoints <= effectiveAdvanceLimit
     && !state.loyaltyMember?.hasAdvanceActive
 
-  const deliveryCost = state.deliveryMode && state.deliveryQuote.withinRange ? state.deliveryQuote.cost : 0
+  // Un solo «Envío» para el cliente: con transferencia ya incluye el colchón
+  // de Rapiboy, igual que el total que cobra el server.
+  const deliveryCost = state.deliveryMode && state.deliveryQuote.withinRange
+    ? (state.selectedPaymentMethod === 'transfer' && state.deliveryQuote.costTransfer
+      ? state.deliveryQuote.costTransfer
+      : state.deliveryQuote.cost)
+    : 0
   const baseTotal = Math.max(0, subtotal - discountAmount - clubDiscountAmount) + deliveryCost
   const activeTotalFees = state.selectedPaymentMethod
     ? (state.paymentTotalFees[state.selectedPaymentMethod] ?? 0)

@@ -228,13 +228,15 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
     distance: number
     withinRange: boolean
     error: string | null
+    costTransfer?: number
+    quoteToken?: string | null
   }>({ loading: false, cost: 0, distance: 0, withinRange: false, error: null })
   const [deliveryConfirmed, setDeliveryConfirmed] = useState(false)
 
   // Reset delivery quote when address changes
   useEffect(() => {
     if (deliveryQuote.cost > 0 || deliveryQuote.error) {
-      setDeliveryQuote({ loading: false, cost: 0, distance: 0, withinRange: false, error: null })
+      setDeliveryQuote({ loading: false, cost: 0, costTransfer: 0, quoteToken: null, distance: 0, withinRange: false, error: null })
       setDeliveryConfirmed(false)
     }
   }, [deliveryAddress])
@@ -266,7 +268,7 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
         ), { duration: Infinity, className: 'dark:bg-zinc-900 dark:text-white bg-white text-zinc-900 border border-zinc-200 dark:border-zinc-700' })
         return
       }
-      setDeliveryQuote({ loading: false, cost: data.cost, distance: data.distance, withinRange: true, error: null })
+      setDeliveryQuote({ loading: false, cost: data.cost, costTransfer: data.costTransfer ?? data.cost, quoteToken: data.quoteToken ?? null, distance: data.distance, withinRange: true, error: null })
       setDeliveryConfirmed(true)
       toast.success('Costo de envío calculado')
     } catch {
@@ -695,7 +697,10 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
     setUpsellHints(prev => prev.filter(h => h._id !== item._id))
   }
 
-  const deliveryCost = deliveryMode && deliveryQuote.withinRange ? deliveryQuote.cost : 0
+  // Un solo «Envío» para el cliente: con transferencia ya incluye el colchón de Rapiboy.
+  const deliveryCost = deliveryMode && deliveryQuote.withinRange
+    ? (selectedPaymentMethod === 'transfer' && deliveryQuote.costTransfer ? deliveryQuote.costTransfer : deliveryQuote.cost)
+    : 0
   const baseTotal = Math.max(0, subtotal - discountAmount) + deliveryCost
   const activeTotalFees = selectedPaymentMethod
     ? (paymentTotalFees[selectedPaymentMethod] ?? 0)
@@ -761,6 +766,7 @@ async function handleSubmit(e: React.FormEvent) {
             city: deliveryAddress.city,
           },
           deliveryCost: deliveryQuote.cost,
+          deliveryQuoteToken: deliveryQuote.quoteToken ?? undefined,
         } : {}),
         paymentMethod: selectedPaymentMethod,
         baseTotal,
@@ -807,6 +813,25 @@ async function handleSubmit(e: React.FormEvent) {
       setActiveOrderNumber(data.activeOrderNumber)
       setLoading(false)
       return
+    }
+
+    // El envío cambió desde que se calculó: se muestra el nuevo y se confirma de nuevo.
+    if (orderRes.status === 422) {
+      const data = await orderRes.clone().json().catch(() => null)
+      if (data?.errorCode === 'DELIVERY_PRICE_CHANGED' && data.deliveryQuote) {
+        setDeliveryQuote({
+          loading: false,
+          cost: data.deliveryQuote.cost,
+          costTransfer: data.deliveryQuote.costTransfer ?? data.deliveryQuote.cost,
+          quoteToken: data.deliveryQuote.quoteToken ?? null,
+          distance: data.deliveryQuote.distance,
+          withinRange: true,
+          error: null,
+        })
+        setLoading(false)
+        toast.warning(data.error)
+        return
+      }
     }
 
     if (!orderRes.ok) {
@@ -1235,7 +1260,7 @@ async function handleSubmit(e: React.FormEvent) {
             {deliveryConfirmed && deliveryQuote.withinRange && (
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
                 <p className="text-sm text-emerald-800 font-semibold flex items-center gap-2">
-                  <span>🚚</span> Envío: <span className="text-base">${toPesos(deliveryQuote.cost).toLocaleString('es-AR')}</span>
+                  <span>🚚</span> Envío: <span className="text-base">${toPesos(deliveryCost || deliveryQuote.cost).toLocaleString('es-AR')}</span>
                   <span className="text-xs text-emerald-600 font-normal">({deliveryQuote.distance} km)</span>
                 </p>
               </div>
@@ -1639,7 +1664,7 @@ async function handleSubmit(e: React.FormEvent) {
             {deliveryMode && deliveryQuote.withinRange && (
               <div className="flex justify-between text-sm text-zinc-500">
                 <span className="flex items-center gap-1">🚚 Envío</span>
-                <span>${toPesos(deliveryQuote.cost).toLocaleString('es-AR')}</span>
+                <span>${toPesos(deliveryCost).toLocaleString('es-AR')}</span>
               </div>
             )}
             {selectedPaymentMethod === 'transfer' && activeSurchargePercent > 0 ? (

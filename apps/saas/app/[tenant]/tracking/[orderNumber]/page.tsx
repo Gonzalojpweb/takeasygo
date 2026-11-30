@@ -222,6 +222,8 @@ export default async function TrackingPage({ params, searchParams }: Props) {
               : undefined,
           }))}
           orderTotal={order.total}
+          orderSubtotal={typeof order.subtotal === 'number' ? order.subtotal : undefined}
+          orderDeliveryCost={order.orderMode === 'delivery' ? (order.deliveryCost ?? 0) : 0}
           mpReturnOutcome={parseMpReturnOutcome(resolvedSearchParams)}
           mpStatusDetail={parseMpStatusDetail(resolvedSearchParams) ?? null}
         />
