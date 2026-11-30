@@ -5,6 +5,7 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import {
   DELIVERY_QUOTE_TTL_MS,
   addressFingerprint,
+  rapiboyCustomerPrice,
   rapiboyTransferBuffer,
   signDeliveryQuote,
   verifyDeliveryQuote,
@@ -18,8 +19,9 @@ const BASE = {
   lat: -34.6,
   lng: -58.4,
   distance: 5.2,
-  cost: 699_554,        // Rapiboy $6.359,58 + 10 %
+  cost: 709_093,        // Rapiboy $6.359,58 + 10 % + colchón 1,5 %
   rapiboyCost: 635_958,
+  buffer: 9_539,
 }
 const EXPECTED = { tenantId: 't1', locationId: 'l1', address: ADDRESS }
 
@@ -31,7 +33,7 @@ describe('cotización de envío firmada', () => {
   it('verifica una cotización vigente de la misma sede y dirección', () => {
     const now = Date.now()
     const p = verifyDeliveryQuote(signDeliveryQuote(BASE, now), EXPECTED, now + 60_000)
-    expect(p?.cost).toBe(699_554)
+    expect(p?.cost).toBe(709_093)
     expect(p?.rapiboyCost).toBe(635_958)
   })
 
@@ -63,11 +65,11 @@ describe('cotización de envío firmada', () => {
     expect(verifyDeliveryQuote(null, EXPECTED)).toBeNull()
   })
 
-  it('colchón por transferencia: 1,5 % por defecto, respeta el de la sede (incluido 0)', () => {
+  it('colchón: 1,5 % por defecto, respeta el de la sede (incluido 0)', () => {
     expect(rapiboyTransferBuffer(635_958, undefined)).toBe(9_539)
     expect(rapiboyTransferBuffer(635_958, 1.5)).toBe(9_539)
     expect(rapiboyTransferBuffer(635_958, 0)).toBe(0)
-    // Envío que ve y paga el cliente por transferencia: $7.090,93
-    expect(BASE.cost + rapiboyTransferBuffer(BASE.rapiboyCost, 1.5)).toBe(709_093)
+    // Envío que ve y paga el cliente, en cualquier medio: $7.090,93
+    expect(rapiboyCustomerPrice(635_958, { margen: 10, transferBufferPercentage: 1.5 })).toBe(709_093)
   })
 })

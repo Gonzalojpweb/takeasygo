@@ -23,7 +23,10 @@ const BOARD_MAX_ORDERS = 400
 const FINISHED_STATUSES = ['delivered', 'cancelled']
 /** Campos que el tablero no usa (y tokens que no deben salir del server). */
 const BOARD_EXCLUDED_FIELDS =
-  '-payment.mercadopagoData -payment.kriptonData -payment.kriptonToken -printJobs -printLog -trackingToken -clientToken -groupSessionToken -itemVoids'
+  '-payment.mercadopagoData -payment.kriptonData -payment.kriptonToken -printJobs -printLog -trackingToken -clientToken -groupSessionToken -itemVoids' +
+  // 30/11/2026: el comercio nunca ve el costo de Rapiboy ni el margen (lib/rapiboy/visibility).
+  ' -deliveryProvider.rapiboy.quotedCost -deliveryProvider.rapiboy.checkoutCost -deliveryProvider.rapiboy.pendingQuoteCost' +
+  ' -deliveryProvider.rapiboy.margin -deliveryProvider.rapiboy.transferBuffer -deliveryProvider.rapiboy.platformFeePercent -payment.rapiboySurplus'
 
 /** Desde cuándo un entregado/cancelado sigue en el tablero (fuera del render: la hora es un efecto). */
 function boardFinishedSince(): Date {

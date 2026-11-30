@@ -26,10 +26,12 @@ export interface DeliveryQuotePayload {
   lat: number
   lng: number
   distance: number
-  /** Envío con la comisión de envío incluida (centavos). */
+  /** Envío que paga el cliente, con todo incluido (centavos). */
   cost: number
   /** Precio de Rapiboy (centavos). */
   rapiboyCost: number
+  /** Colchón incluido en `cost` (centavos). */
+  buffer: number
   exp: number
 }
 
@@ -73,13 +75,26 @@ export function verifyDeliveryQuote(
   if (p?.v !== 1 || typeof p.exp !== 'number' || p.exp < now) return null
   if (p.tenantId !== expected.tenantId || p.locationId !== expected.locationId) return null
   if (p.addr !== addressFingerprint(expected.address)) return null
-  if (![p.lat, p.lng, p.distance, p.cost, p.rapiboyCost].every(n => typeof n === 'number' && Number.isFinite(n))) return null
+  if (![p.lat, p.lng, p.distance, p.cost, p.rapiboyCost, p.buffer].every(n => typeof n === 'number' && Number.isFinite(n))) return null
   if (p.cost <= 0 || p.rapiboyCost <= 0) return null
   return p
 }
 
-/** Colchón por transferencia sobre el precio de Rapiboy (centavos). Mismo cálculo en cotización y pedido. */
+/** Colchón sobre el precio de Rapiboy (centavos), en TODOS los medios de pago desde el 30/11/2026. */
 export function rapiboyTransferBuffer(rapiboyCost: number, bufferPct: number | null | undefined): number {
   const pct = typeof bufferPct === 'number' && Number.isFinite(bufferPct) ? bufferPct : 1.5
   return Math.round(rapiboyCost * (pct / 100))
+}
+
+/**
+ * Envío que paga el cliente para un precio de Rapiboy (centavos): Rapiboy +
+ * margen de la sede + colchón. Es el ÚNICO número de envío que puede ver el
+ * cliente (o el comercio); nunca el precio de Rapiboy.
+ */
+export function rapiboyCustomerPrice(
+  rapiboyCost: number,
+  cfg: { margen?: number | null; transferBufferPercentage?: number | null } | null | undefined,
+): number {
+  const margen = typeof cfg?.margen === 'number' && Number.isFinite(cfg.margen) ? cfg.margen : 0
+  return Math.round(rapiboyCost * (1 + margen / 100)) + rapiboyTransferBuffer(rapiboyCost, cfg?.transferBufferPercentage)
 }

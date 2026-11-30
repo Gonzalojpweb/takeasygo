@@ -52,8 +52,15 @@ export function sanitizeLocationForClient<T extends Record<string, unknown>>(loc
     out.printerAgent = { ...publicAgent, hasToken: Boolean(_secret) }
   }
   if (rapiboyConfig) {
-    const { apiToken, webhookSecret, ...publicRapiboy } = rapiboyConfig as Record<string, unknown>
-    out.rapiboyConfig = { ...publicRapiboy, hasApiToken: Boolean(apiToken), hasWebhookSecret: Boolean(webhookSecret) }
+    // 30/11/2026: el comercio solo sabe si Rapiboy está activo. Nunca el margen
+    // de TakeasyGO, el colchón ni las credenciales.
+    const rc = rapiboyConfig as Record<string, unknown>
+    out.rapiboyConfig = {
+      enabled: rc.enabled === true,
+      environment: rc.environment,
+      hasApiToken: Boolean(rc.apiToken),
+      hasWebhookSecret: Boolean(rc.webhookSecret),
+    }
   }
   return out as T
 }

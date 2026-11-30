@@ -1,4 +1,5 @@
 import { connectDB } from '@/lib/mongoose'
+import { stripRapiboyPrivate } from '@/lib/rapiboy/visibility'
 import Order from '@/models/Order'
 import Tenant from '@/models/Tenant'
 import { NextRequest, NextResponse } from 'next/server'
@@ -67,7 +68,7 @@ export async function PATCH(
     // Canjes de checkout del pedido: al retirar se reclaman solos.
     await claimCheckoutRedemptionsForOrder(order._id, order.locationId)
 
-    return NextResponse.json({ order })
+    return NextResponse.json({ order: stripRapiboyPrivate(order) })
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 })
   }

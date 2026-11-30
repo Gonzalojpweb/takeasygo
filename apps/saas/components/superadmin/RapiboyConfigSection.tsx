@@ -124,7 +124,7 @@ export default function RapiboyConfigSection({ tenantSlug, locationId, initialCo
           {/* Margen */}
           <div>
             <label className="block text-xs font-medium text-zinc-400 mb-1">
-              Comisión de envío TakeasyGO (% sobre el costo de Rapiboy)
+              Margen de envío TakeasyGO (% sobre el costo de Rapiboy)
             </label>
             <input
               type="number"
@@ -135,14 +135,14 @@ export default function RapiboyConfigSection({ tenantSlug, locationId, initialCo
               step={1}
             />
             <p className="text-[10px] text-zinc-600 mt-1">
-              Se suma al precio de Rapiboy que paga el cliente y es ingreso de TakeasyGO: va en el split de Mercado Pago o en el saldo semanal de comisiones (transferencia/efectivo). El comercio la ve como parte de la comisión TakeasyGO.
+              Se suma al precio de Rapiboy en todos los medios de pago. TakeasyGO le paga el viaje a Rapiboy y se queda con el envío entero en Mercado Pago y transferencia; en efectivo cobra Rapiboy + colchón en el saldo semanal y el margen queda para el comercio. Ni el comercio ni el cliente ven este %: solo ven «Envío» / «Envíos».
             </p>
           </div>
 
           {/* Transfer Buffer Percentage */}
           <div>
             <label className="block text-xs font-medium text-zinc-400 mb-1">
-              Colchón transferencia (% sobre costo Rapiboy)
+              Colchón (% sobre costo Rapiboy, todos los medios)
             </label>
             <input
               type="number"
@@ -154,7 +154,7 @@ export default function RapiboyConfigSection({ tenantSlug, locationId, initialCo
               step={0.1}
             />
             <p className="text-[10px] text-zinc-600 mt-1">
-              Colchón preventivo para pagos por transferencia. Default: 1.5%. Absorbe variaciones de precio de Rapiboy.
+              Se suma al envío en todos los medios de pago y es de TakeasyGO. Default: 1.5%. Cubre subas de Rapiboy al pedir el repartidor.
             </p>
           </div>
 

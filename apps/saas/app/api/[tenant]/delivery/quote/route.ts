@@ -7,7 +7,7 @@ import { rateLimit } from '@/lib/rateLimit'
 import { calculateDeliveryCost } from '@/lib/geocode'
 import { canAccess } from '@/lib/plans'
 import type { Plan } from '@/lib/plans'
-import { addressFingerprint, rapiboyTransferBuffer, signDeliveryQuote } from '@/lib/delivery/quote-token'
+import { addressFingerprint, signDeliveryQuote } from '@/lib/delivery/quote-token'
 
 export async function POST(
   request: NextRequest,
@@ -81,18 +81,16 @@ export async function POST(
         distance: result.distance,
         cost: 0,
         maxRangeKm: result.maxRangeKm,
-        provider: result.provider,
         errorCode: result.errorCode,
         error: result.error,
       })
     }
 
-    // Rapiboy: el cliente ve UN solo «Envío». Con transferencia se suma el
-    // colchón (igual que al crear el pedido) y la cotización viaja firmada
-    // para que el pedido cobre exactamente lo que se mostró. Al cliente no se
-    // le informa el precio de Rapiboy ni la composición del envío.
+    // Rapiboy: el cliente ve UN solo «Envío», igual en todos los medios de
+    // pago (Rapiboy + margen + colchón, ya sumados en result.cost). La
+    // cotización viaja firmada para que el pedido cobre exactamente lo que se
+    // mostró. Al navegador nunca llega el precio de Rapiboy ni la composición.
     if (result.provider === 'rapiboy' && result.rapiboyCost && result.coordinates) {
-      const costTransfer = result.cost + rapiboyTransferBuffer(result.rapiboyCost, location.rapiboyConfig?.transferBufferPercentage)
       const quoteToken = signDeliveryQuote({
         tenantId: tenant._id.toString(),
         locationId: String(locationId),
@@ -102,12 +100,12 @@ export async function POST(
         distance: result.distance,
         cost: result.cost,
         rapiboyCost: result.rapiboyCost,
+        buffer: result.rapiboyBuffer ?? 0,
       })
       return NextResponse.json({
         withinRange: true,
         distance: result.distance,
         cost: result.cost,
-        costTransfer,
         maxRangeKm: result.maxRangeKm,
         quoteToken,
       })
@@ -117,7 +115,6 @@ export async function POST(
       withinRange: true,
       distance: result.distance,
       cost: result.cost,
-      costTransfer: result.cost,
       maxRangeKm: result.maxRangeKm,
     })
   } catch (error: any) {

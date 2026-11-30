@@ -1,6 +1,8 @@
 import { connectDB } from '@/lib/mongoose'
+import { stripRapiboyPrivate } from '@/lib/rapiboy/visibility'
 import Order from '@/models/Order'
 import Tenant from '@/models/Tenant'
+import { rapiboyCustomerPrice } from '@/lib/delivery/quote-token'
 import Location from '@/models/Location'
 import PushSubscription from '@/models/PushSubscription'
 import DeliveryPushSubscription from '@/models/DeliveryPushSubscription'
@@ -210,13 +212,12 @@ export async function PATCH(
             if (recotizacion.action === 'create_trip') {
               const viaje = await createTripForOrder(order, tripParams, rapiboyCfg)
               if (viaje) {
-                // La comisión de envío de TakeasyGO quedó fijada en el checkout
-                // (payment.deliveryPlatformFeeAmount, ya incluida en la comisión
-                // del pedido). Lo que sobra entre lo cobrado y el costo real del
-                // viaje (colchón, baja de precio) es del comercio, que es quien
-                // le paga a Rapiboy. Se registra solo para el desglose.
+                // 30/11/2026: TakeasyGO le paga el viaje a Rapiboy. Su parte del
+                // envío quedó fijada en el checkout (payment.deliveryPlatformFeeAmount);
+                // lo que sobra después de pagar el viaje real es resultado de
+                // TakeasyGO. Se registra solo para el desglose del superadmin.
                 const tgoDeliveryFee = order.payment?.deliveryPlatformFeeAmount ?? 0
-                const finalSurplus = Math.max(0, recotizacion.chargedToCustomer - tgoDeliveryFee - recotizacion.newCost)
+                const finalSurplus = Math.max(0, tgoDeliveryFee - recotizacion.newCost)
                 const r = order.deliveryProvider!.rapiboy!
                 r.quotedCost = recotizacion.newCost
                 r.chargedToCustomer = recotizacion.chargedToCustomer
@@ -233,6 +234,9 @@ export async function PATCH(
               // ── CASO B: Precio subió, notificar al cliente ──
               order.deliveryProvider!.rapiboy!.quoteStatus = 'pending_customer_accept'
               order.deliveryProvider!.rapiboy!.pendingQuoteCost = recotizacion.newCost
+              // Lo que ve el cliente: el envío nuevo con todo incluido (nunca el precio de Rapiboy).
+              const newCustomerCost = rapiboyCustomerPrice(recotizacion.newCost, location!.rapiboyConfig as any)
+              order.deliveryProvider!.rapiboy!.pendingQuoteCustomerCost = newCustomerCost
               order.deliveryProvider!.rapiboy!.pendingQuoteTimestamp = new Date()
 
               console.log(`[status] Rapiboy price increased for order ${orderId}: ${recotizacion.chargedToCustomer} → ${recotizacion.newCost}, notifying client`)
@@ -246,7 +250,7 @@ export async function PATCH(
                       { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
                       JSON.stringify({
                         title: '🔄 Costo de envío actualizado',
-                        body: `Tu envío de $${(recotizacion.chargedToCustomer / 100).toFixed(0)} pasó a $${(recotizacion.newCost / 100).toFixed(0)}. Abrí el link para aceptar o rechazar.`,
+                        body: `Tu envío de $${(recotizacion.chargedToCustomer / 100).toFixed(0)} pasó a $${(newCustomerCost / 100).toFixed(0)}. Abrí el link para aceptar o rechazar.`,
                         icon: '/tgoicon-192.png',
                         badge: '/tgoicon-192.png',
                         url: `/${tenantSlug}/tracking/${order.orderNumber}`,
@@ -323,6 +327,22 @@ export async function PATCH(
             ...(prevRapiboy ? { rapiboy: { ...prevRapiboy, fallbackAt: new Date(), fallbackReason } } : {}),
           } as any
           rapiboyFallbackReason = fallbackReason
+          // 30/11/2026: el envío lo hace el comercio → la parte del envío que
+          // era de TakeasyGO (para pagarle a Rapiboy) vuelve al comercio. En
+          // transferencia/efectivo se descuenta del saldo semanal; en Mercado
+          // Pago el split ya se cobró y queda a devolver (desglose superadmin).
+          const tgoShare = order.payment?.deliveryPlatformFeeAmount ?? 0
+          const payMethod = order.payment?.method
+          if (tgoShare > 0 && order.payment && (payMethod === 'transfer' || payMethod === 'cash')) {
+            order.payment.platformFeeAmount = Math.max(0, (order.payment.platformFeeAmount ?? 0) - tgoShare)
+            if (order.payment.platformFeeCustomerAmount != null) {
+              order.payment.platformFeeCustomerAmount = Math.max(0, order.payment.platformFeeCustomerAmount - tgoShare)
+            }
+            order.payment.deliveryPlatformFeeAmount = 0
+            if (order.payment.commissionBalanceAdded) {
+              await Tenant.updateOne({ _id: tenant._id }, { $inc: { 'commissionBalance.transfer': -tgoShare } })
+            }
+          }
           const customerCode = String(Math.floor(100000 + Math.random() * 900000))
           order.deliveryConfirmation = {
             customerCode: { code: customerCode, expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000) },
@@ -671,7 +691,7 @@ export async function PATCH(
       request,
     })
 
-    return NextResponse.json({ order, milestoneReached })
+    return NextResponse.json({ order: stripRapiboyPrivate(order), milestoneReached })
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 })
   }

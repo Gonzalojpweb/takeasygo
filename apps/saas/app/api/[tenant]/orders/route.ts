@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { stripForCustomer, stripRapiboyPrivate } from '@/lib/rapiboy/visibility'
 import { channelPrice } from '@takeasygo/business/browser'
 import { SAAS_ORDERS_ONLY } from '@/lib/order-visibility'
 import { isOptionSoldOut, soldOutKeysFor } from '@/lib/menu/sold-out-options'
@@ -48,14 +49,14 @@ import { sendWhatsApp } from '@/lib/whatsapp'
 import { buildOrderWhatsAppMessage } from '@/lib/whatsapp-message'
 import { pickAdminWhatsApp, resolveTransferAccountForLocation, withLocationCommercialSettings, isClubDiscountEnabledForLocation } from '@/lib/location-resolvers'
 import { corporateHasAccess } from '@/lib/corporateAccess'
-import { calculateFinalTotal } from '@/lib/pricing'
+import { calculateFinalTotal, rapiboyTakeasygoShare } from '@/lib/pricing'
 import { productsListTotal } from '@/lib/commission-base'
 import { resolveCashConfig } from '@/lib/cash'
 import { sendAdminPushNotification } from '@/lib/push'
 import PlatformConfig from '@/models/PlatformConfig'
 import { registerImpactEvent } from '@/lib/impact'
 import { calculateDeliveryCost } from '@/lib/geocode'
-import { addressFingerprint, rapiboyTransferBuffer, signDeliveryQuote, verifyDeliveryQuote } from '@/lib/delivery/quote-token'
+import { addressFingerprint, signDeliveryQuote, verifyDeliveryQuote } from '@/lib/delivery/quote-token'
 import PushSubscription from '@/models/PushSubscription'
 import Rating from '@/models/Rating'
 import webpush from 'web-push'
@@ -404,7 +405,7 @@ export async function GET(
     }
 
     const rawOrders = await Order.find(filter).sort({ createdAt: -1 }).limit(50).lean()
-    const orders = rawOrders.map((o: any) => ({
+    const orders = rawOrders.map((raw: any) => stripRapiboyPrivate(raw)).map((o: any) => ({
       ...o,
       customer: {
         ...o.customer,
@@ -2082,6 +2083,7 @@ export async function POST(
             coordinates: { lat: signedQuote.lat, lng: signedQuote.lng },
             provider: 'rapiboy' as const,
             rapiboyCost: signedQuote.rapiboyCost,
+            rapiboyBuffer: signedQuote.buffer,
             error: undefined as string | undefined,
           }
         : await calculateDeliveryCost(
@@ -2099,10 +2101,7 @@ export async function POST(
       if (!signedQuote && typeof body.deliveryCost === 'number' && body.deliveryCost > 0
         && deliveryResult.cost > 0 && deliveryResult.cost !== body.deliveryCost) {
         let newQuoteToken: string | undefined
-        let newCostTransfer = deliveryResult.cost
         if (deliveryResult.provider === 'rapiboy' && deliveryResult.rapiboyCost) {
-          const loc = await Location.findById(body.locationId).select('rapiboyConfig.transferBufferPercentage').lean() as any
-          newCostTransfer = deliveryResult.cost + rapiboyTransferBuffer(deliveryResult.rapiboyCost, loc?.rapiboyConfig?.transferBufferPercentage)
           newQuoteToken = signDeliveryQuote({
             tenantId: tenant._id.toString(),
             locationId: String(body.locationId),
@@ -2112,6 +2111,7 @@ export async function POST(
             distance: deliveryResult.distance,
             cost: deliveryResult.cost,
             rapiboyCost: deliveryResult.rapiboyCost,
+            buffer: deliveryResult.rapiboyBuffer ?? 0,
           })
         }
         return NextResponse.json({
@@ -2119,7 +2119,6 @@ export async function POST(
           error: 'El costo de envío se actualizó. Revisá el nuevo total y confirmá de nuevo.',
           deliveryQuote: {
             cost: deliveryResult.cost,
-            costTransfer: newCostTransfer,
             distance: deliveryResult.distance,
             quoteToken: newQuoteToken ?? null,
           },
@@ -2136,25 +2135,22 @@ export async function POST(
         coordinates: deliveryResult.coordinates,
       }
 
-      // ── Rapiboy: aplicar colchón de transferencia si corresponde ──
+      // ── Rapiboy (30/11/2026): el envío ya trae margen + colchón y es el
+      // mismo en todos los medios de pago. Qué parte es de TakeasyGO lo
+      // decide lib/pricing rapiboyTakeasygoShare según el medio.
       if (deliveryResult.provider === 'rapiboy' && deliveryResult.rapiboyCost) {
         const loc = await Location.findById(body.locationId).select('rapiboyConfig').lean() as any
-        const transferBuffer = paymentMethod === 'transfer'
-          ? rapiboyTransferBuffer(deliveryResult.rapiboyCost, loc?.rapiboyConfig?.transferBufferPercentage)
-          : 0
-        // deliveryResult.cost ya incluye el margen de la sede (lo mismo que
-        // vio el cliente al cotizar); el colchón se calcula sobre el costo real.
-        deliveryCostCalc = deliveryResult.cost + transferBuffer
-
-        // Guardar datos de checkout para la re-cotización en "ready".
-        // Comisión de envío de TakeasyGO = lo que se sumó al precio de Rapiboy
-        // (el «Margen» de la sede). Va al split de MP o al saldo de comisiones.
+        const buffer = deliveryResult.rapiboyBuffer ?? 0
         rapiboyCheckoutData = {
           checkoutCost: deliveryResult.rapiboyCost,
           checkoutQuoteTimestamp: new Date(),
-          transferBuffer,
+          transferBuffer: buffer,
           environment: loc?.rapiboyConfig?.environment === 'production' ? 'production' : 'uat',
-          platformFee: Math.max(0, deliveryResult.cost - deliveryResult.rapiboyCost),
+          platformFee: rapiboyTakeasygoShare(paymentMethod, {
+            chargedToCustomer: deliveryResult.cost,
+            rapiboyCost: deliveryResult.rapiboyCost,
+            buffer,
+          }),
           platformFeePercent: loc?.rapiboyConfig?.margen ?? 0,
         }
       }
@@ -2568,7 +2564,7 @@ export async function POST(
       )
     }
 
-    return NextResponse.json({ order }, { status: 201 })
+    return NextResponse.json({ order: stripForCustomer(order) }, { status: 201 })
   } catch (error) {
     // Rollback club redemption if usedCount was incremented but something failed after
     if (clubRedemptionIncremented && activeQrPromo?._id) {

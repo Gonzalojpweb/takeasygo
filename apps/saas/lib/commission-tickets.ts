@@ -39,10 +39,16 @@ export interface CommissionTicket {
   items: Array<{ name: string; quantity: number; unitCents: number; totalCents: number }>
   /** Productos a precio de carta (con descuentos aplicados). @storedAs cents */
   productsCents: number
-  /** Envío que pagó el cliente (incluye la comisión de envío). @storedAs cents */
+  /** Envío que pagó el cliente. @storedAs cents */
   deliveryCents: number
-  /** De la comisión, la parte por gestionar el envío (Rapiboy). @storedAs cents */
+  /**
+   * «Envíos»: lo que el comercio le debe a TakeasyGO por los envíos
+   * tercerizados (30/11/2026). Se muestra en UNA línea, sin desglose: el
+   * comercio nunca ve el costo del proveedor ni el margen. @storedAs cents
+   */
   deliveryPlatformFeeCents: number
+  /** Comisión de TakeasyGO sobre el pedido (sin «Envíos»). @storedAs cents */
+  orderCommissionCents: number
   /** Recargo por uso de la app que pagó el cliente (comisión). @storedAs cents */
   customerFeeCents: number | null
   /** Recargo propio del restaurante (queda en el negocio). @storedAs cents */
@@ -51,7 +57,7 @@ export interface CommissionTicket {
   surchargeCents: number
   /** Lo que transfirió el cliente. @storedAs cents */
   totalPaidCents: number
-  /** Comisión de TakeasyGO del pedido. @storedAs cents */
+  /** Total a pagar a TakeasyGO por el pedido (comisión + «Envíos»). @storedAs cents */
   commissionCents: number
   /**
    * 20/11/2026: la comisión se calcula sobre el precio de LISTA; esto es lo
@@ -59,7 +65,7 @@ export interface CommissionTicket {
    * de la comisión. 0 = sin promos. @storedAs cents
    */
   listPriceGapCents: number
-  /** De esa comisión, cuánto pagó el cliente / cuánto el restaurante. @storedAs cents */
+  /** De la comisión del pedido (sin «Envíos»), cuánto pagó el cliente / cuánto el restaurante. @storedAs cents */
   paidByCustomerCents: number | null
   paidByRestaurantCents: number | null
   origin: FeeOrigin
@@ -108,9 +114,15 @@ export function ticketFromOrder(o: RawOrder, settled: boolean): CommissionTicket
   const delivery = o.deliveryCost ?? 0
   const surcharge = o.payment.surchargeAmount ?? 0
   const base = o.payment.baseTotal && o.payment.baseTotal > 0 ? o.payment.baseTotal : Math.max(0, o.total - surcharge)
+  // «Envíos» va aparte: el origen (cliente / restaurante) se calcula solo
+  // sobre la comisión del pedido.
+  const deliveryShare = Math.max(0, o.payment.deliveryPlatformFeeAmount ?? 0)
+  const orderCommission = Math.max(0, o.payment.platformFeeAmount - deliveryShare)
   const { origin, byCustomer, byRestaurant } = feeOriginOf({
-    platformFeeAmount: o.payment.platformFeeAmount,
-    platformFeeCustomerAmount: o.payment.platformFeeCustomerAmount,
+    platformFeeAmount: orderCommission,
+    platformFeeCustomerAmount: o.payment.platformFeeCustomerAmount == null
+      ? o.payment.platformFeeCustomerAmount
+      : Math.max(0, o.payment.platformFeeCustomerAmount - deliveryShare),
     surchargeAmount: surcharge,
   })
   return {
@@ -120,12 +132,13 @@ export function ticketFromOrder(o: RawOrder, settled: boolean): CommissionTicket
     items: (o.items ?? []).map((i) => ({ name: i.name, quantity: i.quantity, unitCents: i.price, totalCents: i.subtotal })),
     productsCents: Math.max(0, base - delivery),
     deliveryCents: delivery,
-    deliveryPlatformFeeCents: o.payment.deliveryPlatformFeeAmount ?? 0,
+    deliveryPlatformFeeCents: deliveryShare,
+    orderCommissionCents: orderCommission,
     // Recargo por usar la app: la parte de la comisión que el cliente pagó como
     // recargo (la comisión de envío va dentro del envío, no es recargo).
     customerFeeCents: o.payment.platformFeeCustomerAmount == null
       ? null
-      : Math.max(0, o.payment.platformFeeCustomerAmount - (o.payment.deliveryPlatformFeeAmount ?? 0)),
+      : Math.max(0, o.payment.platformFeeCustomerAmount - deliveryShare),
     merchantSurchargeCents: o.payment.merchantSurchargeAmount ?? null,
     surchargeCents: surcharge,
     totalPaidCents: o.total,
@@ -151,6 +164,7 @@ export interface WeekTickets {
     productsCents: number
     deliveryCents: number
     deliveryPlatformFeeCents: number
+    orderCommissionCents: number
     commissionCents: number
     paidByCustomerCents: number
     paidByRestaurantCents: number
@@ -185,10 +199,11 @@ export async function loadWeekTickets(tenantId: Types.ObjectId | string, key: st
       productsCents: sum((t) => t.productsCents),
       deliveryCents: sum((t) => t.deliveryCents),
       deliveryPlatformFeeCents: sum((t) => t.deliveryPlatformFeeCents),
+      orderCommissionCents: sum((t) => t.orderCommissionCents),
       commissionCents: sum((t) => t.commissionCents),
       paidByCustomerCents: sum((t) => t.paidByCustomerCents ?? 0),
       paidByRestaurantCents: sum((t) => t.paidByRestaurantCents ?? 0),
-      unknownOriginCents: sum((t) => (t.origin === 'unknown' ? t.commissionCents : 0)),
+      unknownOriginCents: sum((t) => (t.origin === 'unknown' ? t.orderCommissionCents : 0)),
       pendingCents: sum((t) => (t.settled ? 0 : t.commissionCents)),
     },
   }

@@ -13,6 +13,7 @@ import { ACTIVE_RESERVATION_STATUSES } from '@/lib/space-capacity'
 import { enforcePermissionForRequest } from '@/lib/rbac'
 import { logAudit } from '@/lib/audit'
 import { encrypt } from '@/lib/crypto'
+import { sanitizeLocationForClient } from '@/lib/page-scope'
 import { normalizeSpacesInput, validateSpacesInput } from '@/lib/space-capacity'
 
 /** Pedidos en curso (todavía no entregados ni cancelados). */
@@ -111,6 +112,13 @@ export async function PUT(
       const geoCheck = checkGeoBody(body.geo)
       if (!geoCheck.ok) return NextResponse.json({ error: geoCheck.error }, { status: 400 })
       geoWarning = geoCheck.warning
+    }
+
+    // ── Rapiboy: solo el superadmin la configura (30/11/2026). El margen de
+    // TakeasyGO y las credenciales no son del comercio: si un admin/manager
+    // manda rapiboyConfig (p. ej. el formulario de la sede lo reenvía), se ignora.
+    if ('rapiboyConfig' in body && sessionUser.role !== 'superadmin') {
+      delete body.rapiboyConfig
     }
 
     // ── Encriptar apiToken de Rapiboy si se está guardando en texto plano ──
@@ -329,7 +337,7 @@ export async function PUT(
     if (!location) return NextResponse.json({ error: 'Sede no encontrada' }, { status: 404 })
 
     logAudit({ tenantId: tenant._id.toString(), action: 'settings.location.updated', entity: 'location', entityId: locationId, details: { fields: Object.keys(body) }, request })
-    return NextResponse.json({ location, ...(geoWarning ? { geoWarning } : {}) })
+    return NextResponse.json({ location: sanitizeLocationForClient(location.toObject() as unknown as Record<string, unknown>), ...(geoWarning ? { geoWarning } : {}) })
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 })
   }

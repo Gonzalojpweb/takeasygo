@@ -1,4 +1,5 @@
 import { connectDB } from '@/lib/mongoose'
+import { stripRapiboyPrivate } from '@/lib/rapiboy/visibility'
 import Order from '@/models/Order'
 import Tenant from '@/models/Tenant'
 import Location from '@/models/Location'
@@ -55,7 +56,7 @@ export async function GET(
       locationName: location?.name ?? '—',
     }
 
-    return NextResponse.json({ order: decrypted })
+    return NextResponse.json({ order: stripRapiboyPrivate(decrypted) })
   } catch (error) {
     console.error('[orders/get] Error:', error)
     return NextResponse.json({ error: 'Error al obtener la orden' }, { status: 500 })

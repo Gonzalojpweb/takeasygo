@@ -92,6 +92,9 @@ export function buildTripParams(order: any, location: LocationForRapiboy): Crear
     apt: order.deliveryAddress?.apt || '',
     observaciones: order.notes || '',
     tiempoCocina: 0,
+    // 30/11/2026: valor de los productos (sin envío). Sin esto Rapiboy
+    // completa $10.000 por defecto (confirmado por su equipo).
+    declaredValueCents: Math.max(0, (order.payment?.baseTotal || order.total || 0) - (order.deliveryCost || 0)) || undefined,
   }
 }
 

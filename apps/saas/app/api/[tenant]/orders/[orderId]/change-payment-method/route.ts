@@ -4,7 +4,7 @@ import Tenant from '@/models/Tenant'
 import { safeDecrypt } from '@/lib/crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { rateLimit } from '@/lib/rateLimit'
-import { calculateFinalTotal, type PaymentMethod } from '@/lib/pricing'
+import { calculateFinalTotal, rapiboyTakeasygoShare, type PaymentMethod } from '@/lib/pricing'
 import {
   buildPaymentMethodCatalog,
   isPaymentMethodAvailable,
@@ -148,6 +148,7 @@ export async function POST(
     // ── Repricing desde baseTotal (pre-recargo), nunca desde el total actual ─
     // Se usa neutralBaseTotal si el método anterior era cash, para que el
     // nuevo precio no incorpore descuentos del método anterior.
+    const rapiboyR = order.deliveryProvider?.rapiboy as { checkoutCost?: number; quotedCost?: number; transferBuffer?: number } | undefined
     const pricing = calculateFinalTotal(
       neutralBaseTotal,
       method,
@@ -156,7 +157,15 @@ export async function POST(
       undefined,
       order.orderMode,
       order.deliveryCost ?? 0,
-      order.payment?.deliveryPlatformFeeAmount ?? 0,
+      // 30/11/2026: la parte del envío Rapiboy que es de TakeasyGO depende del
+      // medio (efectivo: Rapiboy + colchón; el resto: el envío entero).
+      rapiboyR && order.deliveryProvider?.type === 'rapiboy'
+        ? rapiboyTakeasygoShare(method, {
+            chargedToCustomer: order.deliveryCost ?? 0,
+            rapiboyCost: rapiboyR.checkoutCost || rapiboyR.quotedCost || 0,
+            buffer: rapiboyR.transferBuffer ?? 0,
+          })
+        : (order.payment?.deliveryPlatformFeeAmount ?? 0),
       // 20/11/2026: comisión a precio de lista (nunca baja por promos ni por
       // el descuento por efectivo).
       order.payment?.commissionListTotal ?? null
