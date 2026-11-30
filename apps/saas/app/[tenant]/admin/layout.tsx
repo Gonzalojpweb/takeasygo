@@ -129,78 +129,82 @@ export default async function AdminLayout({
     }))
   }
 
-  // Count unread announcements for this user
-  let unreadAnnouncements = 0
-  if (session.user.id) {
-    const userId = new mongoose.Types.ObjectId(session.user.id)
-    const planFilter = { $or: [{ targetPlans: { $size: 0 } }, { targetPlans: plan }] }
-    const tenantFilter = tenantDoc?._id
-      ? { $or: [{ targetTenantIds: { $size: 0 } }, { targetTenantIds: tenantDoc._id }] }
-      : null
-    unreadAnnouncements = await SystemAnnouncement.countDocuments({
-      status: 'published',
-      $and: tenantFilter ? [planFilter, tenantFilter] : [planFilter],
-      readBy: { $ne: userId },
-    })
-  }
-
-  // Comisiones por transferencia (admin, manager y cajero; el superadmin
-  // también, para ver lo mismo que el comercio): badge del menú = semanas
-  // cerradas sin pagar (vencidas + pendientes) y estado inicial del aviso
-  // global. Fuente única: lib/commission-weeks.
-  let commissionBadge = 0
-  let commissionAlerts: CommissionAlerts | null = null
-  if (canViewCommissions(session.user.role, session.user.membershipRole) && tenantDoc) {
-    try {
-      commissionAlerts = summarizeAlerts(await loadCommissionWeeks(tenantDoc._id))
-      commissionBadge = commissionAlerts.overdue.weeks + commissionAlerts.pending.weeks
-    } catch (err) {
-      console.error('[admin/layout] comisiones', err)
-    }
-  }
-
-  // Badge "Tienda": canjes pendientes. Solo roles que ven el link del sidebar.
-  let pendingRedemptions = 0
-  if (tenantDoc && ['admin', 'manager'].includes(session.user.role ?? '')) {
-    try {
-      pendingRedemptions = await countPendingRedemptions(tenantDoc._id)
-    } catch {
-      pendingRedemptions = 0
-    }
-  }
-
-  // Badge "Reservaciones": reservas nuevas sin ver (obs. 24/10). Solo las
-  // sedes del usuario si tiene sedes asignadas.
-  let newReservations = 0
-  if (tenantDoc && canAccess(plan, 'reservations') && ['admin', 'manager'].includes(session.user.role ?? '')) {
-    try {
-      const assigned = (session.user.assignedLocations ?? []).filter((id) => mongoose.isValidObjectId(id))
-      newReservations = await countUnseenReservations(
-        tenantDoc._id,
-        assigned.length ? { locationId: { $in: assigned.map((id) => new mongoose.Types.ObjectId(id)) } } : {}
-      )
-    } catch {
-      newReservations = 0
-    }
-  }
-
   const rbacSedeScope = isFlagEnabled(tenantDoc, FLAGS.RBAC_SEDE_SCOPE)
+  const canSeeCommissions = canViewCommissions(session.user.role, session.user.membershipRole)
+  const isAdminOrManager = ['admin', 'manager'].includes(session.user.role ?? '')
 
-  // Multi-marca: selector de marca y última marca usada, solo con el acceso
-  // por organización activo (si no, las membresías no dan acceso a marcas).
-  let switcher: SwitcherBrand[] | null = null
-  if (!isSuperadmin && session.user.id) {
-    try {
-      const [orgMode, accessMode] = await Promise.all([getOrgAccessMode(), getAccessMode()])
-      if (orgMode === 'enforce' && accessMode === 'enforce') {
-        const brands = switcherBrands(await getMyOrganizations(session.user.id))
-        if (brands.some(b => b.slug !== tenant)) switcher = brands
-        if (session.user.membershipRole) await rememberLastBrand(session.user.id, tenant)
+  // 29/11/2026 (rendimiento): los badges y avisos del sidebar son consultas
+  // INDEPENDIENTES; antes iban una detrás de otra (6 viajes a la base en fila)
+  // en cada carga y en cada refresco automático del tablero de pedidos (cada
+  // 30 s re-renderiza este layout). Ahora van en paralelo; cada una conserva
+  // su propio manejo de errores (una que falla no tumba el panel).
+  const [unreadAnnouncements, commissionAlerts, pendingRedemptions, newReservations, switcher, networkMember] = await Promise.all([
+    // Avisos del sistema sin leer para este usuario.
+    (async (): Promise<number> => {
+      if (!session.user.id) return 0
+      const userId = new mongoose.Types.ObjectId(session.user.id)
+      const planFilter = { $or: [{ targetPlans: { $size: 0 } }, { targetPlans: plan }] }
+      const tenantFilter = tenantDoc?._id
+        ? { $or: [{ targetTenantIds: { $size: 0 } }, { targetTenantIds: tenantDoc._id }] }
+        : null
+      return SystemAnnouncement.countDocuments({
+        status: 'published',
+        $and: tenantFilter ? [planFilter, tenantFilter] : [planFilter],
+        readBy: { $ne: userId },
+      })
+    })(),
+    // Comisiones por transferencia (admin, manager, cajero y superadmin):
+    // semanas cerradas sin pagar. Fuente única: lib/commission-weeks.
+    (async (): Promise<CommissionAlerts | null> => {
+      if (!canSeeCommissions || !tenantDoc) return null
+      try {
+        return summarizeAlerts(await loadCommissionWeeks(tenantDoc._id))
+      } catch (err) {
+        console.error('[admin/layout] comisiones', err)
+        return null
       }
-    } catch (err) {
-      console.error('[admin/layout] selector de marca', err)
-    }
-  }
+    })(),
+    // Badge «Tienda»: canjes pendientes. Solo roles que ven el link.
+    (async (): Promise<number> => {
+      if (!tenantDoc || !isAdminOrManager) return 0
+      try {
+        return await countPendingRedemptions(tenantDoc._id)
+      } catch {
+        return 0
+      }
+    })(),
+    // Badge «Reservaciones»: reservas nuevas sin ver (solo las sedes del usuario si tiene asignadas).
+    (async (): Promise<number> => {
+      if (!tenantDoc || !canAccess(plan, 'reservations') || !isAdminOrManager) return 0
+      try {
+        const assigned = (session.user.assignedLocations ?? []).filter((id) => mongoose.isValidObjectId(id))
+        return await countUnseenReservations(
+          tenantDoc._id,
+          assigned.length ? { locationId: { $in: assigned.map((id) => new mongoose.Types.ObjectId(id)) } } : {}
+        )
+      } catch {
+        return 0
+      }
+    })(),
+    // Multi-marca: selector de marca y última marca usada, solo con el acceso
+    // por organización activo (si no, las membresías no dan acceso a marcas).
+    (async (): Promise<SwitcherBrand[] | null> => {
+      if (isSuperadmin || !session.user.id) return null
+      try {
+        const [orgMode, accessMode] = await Promise.all([getOrgAccessMode(), getAccessMode()])
+        if (orgMode !== 'enforce' || accessMode !== 'enforce') return null
+        const brands = switcherBrands(await getMyOrganizations(session.user.id))
+        if (session.user.membershipRole) await rememberLastBrand(session.user.id, tenant)
+        return brands.some(b => b.slug !== tenant) ? brands : null
+      } catch (err) {
+        console.error('[admin/layout] selector de marca', err)
+        return null
+      }
+    })(),
+    // Red de beneficios: el comercio está activo en la red.
+    (async (): Promise<boolean> => (tenantDoc?._id ? Boolean(await NetworkMember.exists({ tenantId: tenantDoc._id, status: 'active' })) : false))(),
+  ])
+  const commissionBadge = commissionAlerts ? commissionAlerts.overdue.weeks + commissionAlerts.pending.weeks : 0
 
   const sidebarProps = {
     tenantSlug: tenant,
@@ -210,7 +214,7 @@ export default async function AdminLayout({
     dineInOnly,
     unreadAnnouncements,
     commissionBadge,
-    canViewCommissions: canViewCommissions(session.user.role, session.user.membershipRole),
+    canViewCommissions: canSeeCommissions,
     pendingRedemptions,
     newReservations,
     businessEnabled,
@@ -223,7 +227,7 @@ export default async function AdminLayout({
     // Multi-rubro: módulos del rubro (un restaurante sin rubro los tiene todos).
     modules: resolveModules(tenantDoc),
     // Red de beneficios: el comercio está activo en la red (canje de beneficios).
-    networkMember: tenantDoc?._id ? Boolean(await NetworkMember.exists({ tenantId: tenantDoc._id, status: 'active' })) : false,
+    networkMember,
   }
 
   return (

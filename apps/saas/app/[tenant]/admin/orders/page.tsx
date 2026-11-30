@@ -16,6 +16,20 @@ import { safeDecrypt } from '@/lib/crypto'
 import { resolvePrintLeadMinutes, getPrintNotBefore } from '@/lib/printing/printTiming'
 import { SAAS_ORDERS_ONLY } from '@/lib/order-visibility'
 
+/** Entregados/cancelados que siguen en el tablero: la jornada (incluye la que cruza la medianoche). */
+const BOARD_FINISHED_WINDOW_MS = 18 * 60 * 60 * 1000
+/** Tope de seguridad: un tablero con más pedidos que esto ya no se puede operar a ojo. */
+const BOARD_MAX_ORDERS = 400
+const FINISHED_STATUSES = ['delivered', 'cancelled']
+/** Campos que el tablero no usa (y tokens que no deben salir del server). */
+const BOARD_EXCLUDED_FIELDS =
+  '-payment.mercadopagoData -payment.kriptonData -payment.kriptonToken -printJobs -printLog -trackingToken -clientToken -groupSessionToken -itemVoids'
+
+/** Desde cuándo un entregado/cancelado sigue en el tablero (fuera del render: la hora es un efecto). */
+function boardFinishedSince(): Date {
+  return new Date(Date.now() - BOARD_FINISHED_WINDOW_MS)
+}
+
 export default async function OrdersPage() {
   const session = await getAdminSession()
   // PR 3 multi-marca (S4): cada página se protege sola, sin confiar en el layout.
@@ -68,9 +82,36 @@ export default async function OrdersPage() {
     ordersQuery.locationId = { $in: userAssignedLocations }
   }
 
-  const orders = await Order.find(ordersQuery)
+  // 29/11/2026 (rendimiento): el tablero es la JORNADA, no el historial.
+  // Antes traía TODOS los pedidos del comercio con el documento entero (Keke
+  // & Larry: 458 pedidos, 2,2 MB, para mostrar 5 activos) y el tablero se
+  // refresca solo cada 30 s: cada refresco volvía a armar y mandar todo.
+  // Ahora: los activos (cualquier fecha) + los entregados/cancelados que se
+  // movieron en las últimas BOARD_FINISHED_WINDOW_MS. El historial completo
+  // está en /orders/history. Sin los campos pesados que el tablero no usa
+  // (datos crudos de MP/Kripton, trabajos de impresión) ni los tokens del
+  // seguimiento del cliente, que no tienen por qué viajar al navegador.
+  const finishedSince = boardFinishedSince()
+  // Pedidos, sedes y reseñas recientes son independientes: en paralelo.
+  const [orders, locations, recentRatingsRaw] = await Promise.all([Order.find({
+    ...ordersQuery,
+    $or: [
+      { status: { $nin: FINISHED_STATUSES } },
+      { status: { $in: FINISHED_STATUSES }, updatedAt: { $gte: finishedSince } },
+    ],
+  })
+    .select(BOARD_EXCLUDED_FIELDS)
     .sort({ createdAt: -1 })
-    .lean()
+    .limit(BOARD_MAX_ORDERS)
+    .lean(),
+    Location.find({ tenantId }).select('name geo scheduledOrdersConfig').lean(),
+    // Reseñas recientes para el aviso del admin (viajan con el refresco del tablero).
+    Rating.find({ tenantId })
+      .sort({ createdAt: -1 })
+      .limit(5)
+      .select('orderId stars comment createdAt')
+      .lean(),
+  ])
 
   // Estado de los canjes de premio del pedido (StoreRedemption) para que el
   // panel muestre nombre + puntos + estado de cada premio.
@@ -78,10 +119,14 @@ export default async function OrdersPage() {
     .filter((o: any) => (o.rewardItems?.length ?? 0) > 0)
     .map((o: any) => o._id)
   const redemptionStatusByOrder = new Map<string, Map<string, string>>()
-  if (rewardOrderIds.length > 0) {
-    const rewardRedemptions = await StoreRedemption.find({ tenantId, orderId: { $in: rewardOrderIds } })
-      .select('orderId storeItemId status')
-      .lean()
+  const ratingOrderIds = recentRatingsRaw.map(r => r.orderId)
+  const [rewardRedemptions, ratingOrders] = await Promise.all([
+    rewardOrderIds.length > 0
+      ? StoreRedemption.find({ tenantId, orderId: { $in: rewardOrderIds } }).select('orderId storeItemId status').lean()
+      : Promise.resolve([]),
+    Order.find({ _id: { $in: ratingOrderIds } }).select('_id orderNumber locationId').lean(),
+  ])
+  {
     for (const r of rewardRedemptions as any[]) {
       const orderKey = r.orderId?.toString()
       const itemKey = r.storeItemId?.toString()
@@ -90,8 +135,6 @@ export default async function OrdersPage() {
       redemptionStatusByOrder.get(orderKey)!.set(itemKey, r.status)
     }
   }
-
-  const locations = await Location.find({ tenantId }).lean()
 
   const locationMap = Object.fromEntries(
     locations.map((l: any) => [l._id.toString(), {
@@ -131,17 +174,6 @@ export default async function OrdersPage() {
     )?.toISOString() ?? null,
   }))
 
-  // Recent ratings for admin toast (piggyback on board refresh)
-  const recentRatingsRaw = await Rating.find({ tenantId })
-    .sort({ createdAt: -1 })
-    .limit(5)
-    .select('orderId stars comment createdAt')
-    .lean()
-
-  const ratingOrderIds = recentRatingsRaw.map(r => r.orderId)
-  const ratingOrders = await Order.find({ _id: { $in: ratingOrderIds } })
-    .select('_id orderNumber locationId')
-    .lean()
   const ratingOrderMap = new Map(ratingOrders.map(o => [o._id.toString(), o]))
 
   const recentRatings = recentRatingsRaw
