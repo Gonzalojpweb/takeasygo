@@ -54,7 +54,7 @@
     },
     {
       "path": "/api/cron/weekly-commission-notify",
-      "schedule": "0 8 * * 2"
+      "schedule": "0 9 * * 1,2"
     },
     {
       "path": "/api/cron/google-contacts-sync",

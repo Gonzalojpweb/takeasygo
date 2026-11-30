@@ -15,27 +15,27 @@
 //     hora del servidor), según `createdAt`.
 //   · Pagado = el pedido figura en un CommissionSettlement. Settlements viejos
 //     sin detalle de pedidos se descuentan de lo más antiguo.
-//   · Calendario (decisión 2026-10-22): la semana cierra el lunes 00:00 y
-//     el MARTES es el día de pago.
-//       lunes 00:00   cierra → "pendiente" (se ve en el panel y la barra)
-//       martes 00:00  día de pago → empieza el aviso en pantalla (payFrom)
-//       miércoles 00:00 (fin del martes) sin pagar → "vencida" (dueAt): el
-//                     aviso se repite hasta que paga o el superadmin la
-//                     marca como cobrada.
+//   · Calendario: la semana cierra el lunes 00:00 (hora local de Argentina).
+//     Los días de pago son los MARTES.
+//     Se comienza a notificar desde el lunes (payFrom = lunes 00:00).
+//     El mismo martes a las 00:00 (dueAt), la semana pasa a "vencida":
+//     si lo vencido supera el umbral ($5.000), se bloquean los pagos por
+//     transferencia ese mismo día martes hasta que se registre el pago.
+//       lunes 00:00   cierra → "pendiente" y empieza el aviso en pantalla (payFrom)
+//       martes 00:00  (día de pago) sin pagar → "vencida" (dueAt): bloquea
+//                     transferencias si supera el umbral de $5.000 y notifica que
+//                     ya superaron el límite. Se agradece el pago para avanzar.
 //   · Estados de una semana:
 //       en_curso  → la semana todavía no terminó (comisión acumulada)
-//       pendiente → cerró y todavía no pasó el martes (día de pago)
-//       vencida   → terminó el martes sin pagarse
+//       pendiente → cerró (lunes) y todavía no llegó el martes 00:00 (día de pago)
+//       vencida   → inició el martes sin pagarse (martes 00:00 en adelante)
 //       pagada    → no queda nada pendiente
-//   · Bloqueo de transferencias (decisión 2026-10-22): si lo VENCIDO (semanas
-//     que pasaron su martes de pago sin pagarse) SUPERA $5.000, el comercio
-//     deja de recibir pagos por transferencia (delivery y take away): el
-//     cliente solo ve MercadoPago (y efectivo si lo tiene). Lo pendiente
-//     (todavía en plazo) y lo acumulado de la semana en curso NO bloquean.
-//     Se vuelve a habilitar solo, en cuanto lo vencido baja a $5.000 o menos:
-//     cuando paga desde el panel (webhook de MP) o cuando el superadmin lo
-//     marca como cobrado. No hay flag guardado: se calcula siempre de lo
-//     realmente impago, así nunca queda trabado por un estado viejo.
+//   · Bloqueo de transferencias: si lo VENCIDO (semanas que pasaron a martes 00:00
+//     sin pagarse) SUPERA $5.000, el comercio deja de recibir pagos por
+//     transferencia (delivery y take away): el cliente solo ve MercadoPago
+//     (y efectivo si lo tiene). Lo pendiente y lo acumulado de la semana
+//     en curso NO bloquean. Se vuelve a habilitar solo en cuanto lo vencido
+//     baja a $5.000 o menos (al pagar por Mercado Pago o registro del superadmin).
 // ============================================================================
 
 import mongoose, { type Types } from 'mongoose'
@@ -45,10 +45,10 @@ import CommissionSettlement from '@/models/CommissionSettlement'
 import WeeklyCommissionStatement from '@/models/WeeklyCommissionStatement'
 import { DEFAULT_TIMEZONE, addDaysToDateStr, getDayAndMidnightInTimezone, getTodayStrInTimezone } from '@/lib/restaurant-time'
 
-/** Días desde el cierre (lunes 00:00) hasta el inicio del día de pago (martes). */
-export const COMMISSION_PAY_DAY_OFFSET = 1
-/** Días desde el cierre hasta que vence (fin del martes = miércoles 00:00). */
-export const COMMISSION_DUE_OFFSET = 2
+/** Días desde el cierre (lunes 00:00) hasta el inicio de notificación: 0 (el mismo lunes). */
+export const COMMISSION_PAY_DAY_OFFSET = 0
+/** Días desde el cierre hasta que vence y bloquea (el mismo martes a las 00:00): 1. */
+export const COMMISSION_DUE_OFFSET = 1
 /** Semanas hacia atrás que se analizan (lo más viejo impago igual se ve si cae adentro). */
 export const COMMISSION_WINDOW_WEEKS = 26
 /** Deuda VENCIDA a partir de la cual (estrictamente mayor) se apagan las transferencias. @storedAs cents */
@@ -62,9 +62,9 @@ export interface CommissionWeek {
   weekStart: Date
   /** Lunes siguiente 00:00 local (exclusivo): cierre de la semana. */
   weekEnd: Date
-  /** Martes 00:00 local: día de pago, empieza el aviso en pantalla. */
+  /** Lunes 00:00 local (cierre): empieza la notificación en pantalla. */
   payFrom: Date
-  /** Miércoles 00:00 local (fin del martes): si no se pagó, queda vencida. */
+  /** Martes 00:00 local (día de pago): si no se pagó, queda vencida y bloquea. */
   dueAt: Date
   status: CommissionWeekStatus
   /** @storedAs cents */
@@ -199,7 +199,7 @@ export type CommissionAlertLevel = 'none' | 'acumulada' | 'pendiente' | 'vencida
 export interface CommissionAlerts {
   level: CommissionAlertLevel
   overdue: { cents: number; weeks: number; oldestDueAt: string | null }
-  /** notifyFrom: desde cuándo avisar en pantalla (martes, día de pago). */
+  /** notifyFrom: desde cuándo avisar en pantalla (lunes, día de pago). */
   pending: { cents: number; weeks: number; nextDueAt: string | null; notifyFrom: string | null }
   accrued: { cents: number; orders: number }
   /**

@@ -26,7 +26,7 @@ export interface LastPopup {
 /**
  * ¿Mostrar el aviso ahora? Sí si nunca se mostró, si empeoró el nivel o
  * cambió el monto, o si pasó el intervalo de repetición del nivel.
- * Pendiente: recién desde el martes (día de pago, `notifyFrom`); antes solo
+ * Pendiente: desde el lunes de cierre (día de pago, `notifyFrom`); antes solo
  * se ve la barra. Vencida: sin espera, hasta que se pague.
  */
 export function shouldPopup(level: CommissionAlertLevel, cents: number, last: LastPopup | null, now: number, notifyFrom?: string | null): boolean {
@@ -118,24 +118,24 @@ export function alertCopy(a: {
   if (a.transferLock?.locked) {
     return {
       title: `Transferencias desactivadas: tenés ${pesos(a.transferLock.overdueCents)} de comisiones vencidas`,
-      body: `Lo vencido supera el tope de ${pesos(a.transferLock.thresholdCents)}. Hasta que lo pagues, tus clientes no pueden pagarte por transferencia (ni delivery ni take away): pueden pagar con MercadoPago. Apenas se acredita el pago, las transferencias se vuelven a habilitar solas.`,
+      body: `Lo vencido supera el tope de ${pesos(a.transferLock.thresholdCents)}. Hasta que lo pagues, tus clientes no pueden pagarte por transferencia (ni delivery ni take away): pueden pagar con MercadoPago. Apenas se acredita el pago, las transferencias se vuelven a habilitar solas. Se agradece el pago para avanzar.`,
     }
   }
   if (a.level === 'vencida') {
     const total = a.overdue.cents + a.pending.cents
     return {
       title: `Tenés comisiones vencidas: ${pesos(a.overdue.cents)}`,
-      body: `${a.overdue.weeks === 1 ? 'Una semana cerrada quedó' : `${a.overdue.weeks} semanas cerradas quedaron`} sin pagar.${a.pending.cents > 0 ? ` Con la semana pendiente, el total a pagar es ${pesos(total)}.` : ''} Revisá el detalle de cada pedido y pagá por MercadoPago en un minuto.`,
+      body: `${a.overdue.weeks === 1 ? 'Una semana cerrada quedó' : `${a.overdue.weeks} semanas cerradas quedaron`} sin pagar.${a.pending.cents > 0 ? ` Con la semana pendiente, el total a pagar es ${pesos(total)}.` : ''} Revisá el detalle de cada pedido y pagá por MercadoPago en un minuto. Se agradece el pago para avanzar.`,
     }
   }
   if (a.level === 'pendiente') {
-    // nextDueAt = miércoles 00:00 → el último día para pagar es el martes.
+    // nextDueAt = martes 00:00 local → el día de pago es el martes
     const payDay = a.pending.nextDueAt
-      ? new Date(new Date(a.pending.nextDueAt).getTime() - 1).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' })
-      : null
+      ? new Date(a.pending.nextDueAt).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' })
+      : 'martes'
     return {
       title: `Tu liquidación semanal está lista: ${pesos(a.pending.cents)}`,
-      body: `Son las comisiones de los pedidos por transferencia de la semana que cerró.${payDay ? ` El día de pago es el ${payDay}.` : ''} Adentro está el ticket de cada pedido explicado.`,
+      body: `Son las comisiones de los pedidos por transferencia de la semana que cerró. El día de pago es el ${payDay}. Se agradece el pago para avanzar y mantener tu cuenta al día.`,
     }
   }
   if (a.level === 'acumulada') {

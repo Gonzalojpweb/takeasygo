@@ -53,8 +53,8 @@ function writeLast(slug: string, v: LastPopup) {
 
 function fmtPayDay(iso: string | null): string | null {
   if (!iso) return null
-  // dueAt = miércoles 00:00 → el último día para pagar es el martes.
-  return new Date(new Date(iso).getTime() - 1).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' })
+  // dueAt = martes 00:00 local → el día de pago es el martes
+  return new Date(iso).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' })
 }
 
 export default function CommissionAlertCenter({
@@ -72,8 +72,8 @@ export default function CommissionAlertCenter({
   const [alerts, setAlerts] = useState<CommissionAlerts>(initial)
   const [popupOpen, setPopupOpen] = useState(false)
   // Reloj del aviso: con el panel abierto, vuelve a evaluar cada 5 minutos
-  // (el martes empieza a avisar y una semana vencida se repite cada 2 h
-  // aunque el monto no cambie).
+  // (el lunes empieza a avisar, el martes a las 00:00 se bloquea si supera los $5.000
+  // y una semana vencida se repite cada 2 h aunque el monto no cambie).
   const [tick, setTick] = useState(0)
   const pathname = usePathname()
   const onCommissionsPage = pathname?.includes('/admin/commissions') ?? false
@@ -196,10 +196,10 @@ export default function CommissionAlertCenter({
                 </ul>
                 {locked && (
                   <p className="text-sm font-bold">
-                    Lo vencido supera el tope de {pesos(alerts.transferLock.thresholdCents)}: tus clientes no pueden pagarte por transferencia (ni delivery ni take away) hasta que pagues. Pueden pagar con MercadoPago. Se habilita sola apenas se acredita el pago.
+                    Lo vencido supera el tope de {pesos(alerts.transferLock.thresholdCents)}: tus clientes no pueden pagarte por transferencia (ni delivery ni take away) hasta que pagues. Pueden pagar con MercadoPago. Se habilita sola apenas se acredita el pago. Se agradece el pago para avanzar.
                   </p>
                 )}
-                <p className="text-sm opacity-80">La comisión la pagaron tus clientes como cargo por usar la app: no sale de tu precio de carta ni de tu margen.</p>
+                <p className="text-sm opacity-80">La comisión la pagaron tus clientes como cargo por usar la app: no sale de tu precio de carta ni de tu margen. Se agradece el pago para avanzar y continuar operando con normalidad.</p>
               </div>
             </div>
             <Link
