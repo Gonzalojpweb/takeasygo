@@ -3,6 +3,7 @@ import { pathToDelivered, DISCOUNT_REASONS as REASON_LABELS, DISCOUNT_REASON_IDS
 import { db } from "../db/dexie"
 import { posApi, isPosApiError, PosApiError } from "./pos-api"
 import { runMutation, resyncTablesSoon } from "./polling"
+import { getOfflineStatus } from "./offline/status"
 import { offlineAware } from "./offline/executor"
 import { printForOfflineOp } from "./offline/local-print"
 import { issueOfflineInvoice, offlineCaeaWire, offlineSaleInfo, printOfflineInvoice } from "./offline/caea"
@@ -959,5 +960,149 @@ export async function applyNetworkBenefit(tenantId: string, orderId: string, cod
       body: { code },
     })
     return saveOrder(res.order)
+  })
+}
+
+// ── Precio de app externa (29/11/2026) ──────────────────────────────────────
+// Cobrar MÁS que la carta: el cliente retira un pedido que compró en otra app
+// (PedidosYa, Rappi…) a otro precio. El server ajusta las líneas (sube su
+// subtotal), pide el PIN si es cajero y deja todo auditado; la carta no
+// cambia. Necesita internet (como la anulación): el ajuste cambia lo que se
+// factura y no se replica sin conexión.
+
+export type PriceAdjustReason = "external_app" | "price_update" | "other"
+
+export const PRICE_ADJUST_REASONS: Record<PriceAdjustReason, string> = {
+  external_app: "Pedido de app externa",
+  price_update: "Precio desactualizado",
+  other: "Otro",
+}
+
+export const EXTERNAL_APPS = ["PedidosYa", "Rappi", "Uber Eats", "MercadoPago Delivery", "Otra app"] as const
+
+export interface PriceAdjustRequest {
+  /** `unit` = precio nuevo por unidad de un plato; `final` = importe final de la cuenta. */
+  mode: "unit" | "final"
+  /** Centavos: precio por unidad (unit) o importe final (final). */
+  valueCents: number
+  reason: PriceAdjustReason
+  channel?: string
+  note?: string
+}
+
+function requireOnline(action: string): void {
+  if (!getOfflineStatus().online) throw new PosApiError(`Sin internet no se puede ${action}. Probá de nuevo cuando vuelva la conexión.`, "network", 0)
+}
+
+function adjustBody(req: PriceAdjustRequest, lineId?: string): Record<string, unknown> {
+  return {
+    mode: req.mode,
+    valueCents: req.valueCents,
+    reason: req.reason,
+    ...(req.channel ? { channel: req.channel } : {}),
+    ...(req.note ? { note: req.note } : {}),
+    ...(lineId ? { lineId } : {}),
+  }
+}
+
+/** Precio por unidad de un plato (lineId) o importe final de una orden. */
+export async function adjustOrderPrice(tenantId: string, orderId: string, req: PriceAdjustRequest, lineId?: string): Promise<Order> {
+  requireOnline("cambiar el precio")
+  return runMutation(async () => {
+    const { order } = await posApi<{ order: WireOrder }>(tenantId, `/orders/${encodeURIComponent(orderId)}/price-adjust`, {
+      method: "POST",
+      body: adjustBody(req, lineId),
+    })
+    return saveOrder(order)
+  })
+}
+
+/** Varios precios por unidad a la vez (Mostrador al cobrar): un solo PIN. */
+export async function adjustOrderLinesPrice(
+  tenantId: string,
+  orderId: string,
+  lines: { lineId: string; req: PriceAdjustRequest }[]
+): Promise<Order> {
+  requireOnline("cambiar el precio")
+  return runMutation(async () => {
+    const { order } = await posApi<{ order: WireOrder }>(tenantId, `/orders/${encodeURIComponent(orderId)}/price-adjust`, {
+      method: "POST",
+      body: { lines: lines.map((l) => adjustBody({ ...l.req, mode: "unit" }, l.lineId)) },
+    })
+    return saveOrder(order)
+  })
+}
+
+/** Vuelve al precio de carta (un plato o toda la orden). */
+export async function removeOrderPriceAdjust(tenantId: string, orderId: string, lineId?: string): Promise<Order> {
+  requireOnline("volver al precio de carta")
+  return runMutation(async () => {
+    const qs = lineId ? `?lineId=${encodeURIComponent(lineId)}` : ""
+    const { order } = await posApi<{ order: WireOrder }>(tenantId, `/orders/${encodeURIComponent(orderId)}/price-adjust${qs}`, { method: "DELETE" })
+    return saveOrder(order)
+  })
+}
+
+/** Importe final de toda la cuenta de una mesa (el server lo reparte entre rondas). */
+export async function adjustTablePrice(tenantId: string, tableId: string, req: PriceAdjustRequest): Promise<void> {
+  requireOnline("cambiar el precio")
+  return runMutation(async () => {
+    const res = await posApi<{ orders: WireOrder[] }>(tenantId, `/tables/${encodeURIComponent(tableId)}/price-adjust`, {
+      method: "POST",
+      body: adjustBody({ ...req, mode: "final" }),
+    })
+    for (const order of res.orders) await saveOrder(order)
+  })
+}
+
+/** Vuelve al precio de carta en toda la cuenta de la mesa. */
+export async function removeTablePriceAdjust(tenantId: string, tableId: string): Promise<void> {
+  requireOnline("volver al precio de carta")
+  return runMutation(async () => {
+    const res = await posApi<{ orders: WireOrder[] }>(tenantId, `/tables/${encodeURIComponent(tableId)}/price-adjust`, { method: "DELETE" })
+    for (const order of res.orders) await saveOrder(order)
+  })
+}
+
+/**
+ * Espejo del server (lib/pos-online/priceAdjust): cuánto suma un importe
+ * final sobre líneas de importe `lineTotals` (sin ajustes previos). Para
+ * mostrar el total ANTES de crear la orden (Mostrador).
+ */
+export function priceAdjustExtraCents(currentTotal: number, req: Pick<PriceAdjustRequest, "mode" | "valueCents">, line?: { unitListPrice: number; quantity: number }): number {
+  if (req.mode === "unit") return line ? Math.max(0, (req.valueCents - line.unitListPrice) * line.quantity) : 0
+  return Math.max(0, req.valueCents - currentTotal)
+}
+
+// ── Devolución parcial (29/11/2026) ─────────────────────────────────────────
+
+export interface RefundRequest {
+  lines: { lineId: string; quantity: number }[]
+  reason: "load_error" | "customer_left" | "complaint" | "other"
+  note?: string
+  /** Medio con el que se devuelve (obligatorio si la venta se cobró con varios). */
+  method?: string
+}
+
+export interface RefundResult {
+  order: Order
+  amount: number
+  creditNote: { id: string; status: string; label?: string } | null
+  fiscalNotice: string | null
+}
+
+/**
+ * Devuelve platos de una venta COBRADA. El server registra la devolución en la
+ * caja, devuelve insumos y emite la nota de crédito parcial si estaba facturada.
+ */
+export async function refundOrderLines(tenantId: string, orderId: string, req: RefundRequest): Promise<RefundResult> {
+  requireOnline("devolver platos")
+  return runMutation(async () => {
+    const res = await posApi<{ order: WireOrder; amount: number; creditNote: RefundResult["creditNote"]; fiscalNotice?: string | null }>(
+      tenantId,
+      `/orders/${encodeURIComponent(orderId)}/refund`,
+      { method: "POST", body: { lines: req.lines, reason: req.reason, ...(req.note ? { note: req.note } : {}), ...(req.method ? { method: req.method } : {}) } }
+    )
+    return { order: await saveOrder(res.order), amount: res.amount, creditNote: res.creditNote, fiscalNotice: res.fiscalNotice ?? null }
   })
 }

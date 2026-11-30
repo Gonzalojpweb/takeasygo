@@ -5,7 +5,8 @@ import { useEscapeBack } from "../../hooks/useEscapeBack"
 import { useAuth } from "../../hooks/useAuth"
 import { formatCurrency, formatTime } from "../../utils/format"
 import { VOID_REASONS, VOID_REASON_LABELS, type VoidReason } from "@takeasygo/business/browser"
-import { voidOrder } from "../../services/order"
+import { voidOrder, refundOrderLines, type RefundRequest } from "../../services/order"
+import { RefundDialog } from "./RefundDialog"
 import { isPosApiError } from "../../services/pos-api"
 import { formatPaymentMethod } from "../../services/payment"
 import { DELIVERY_PLATFORMS, deliveryPlatformLabel, orderModeLabel } from "../../services/channels"
@@ -103,7 +104,11 @@ export function SalesDashboard() {
   const [loading, setLoading] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [voiding, setVoiding] = useState(false)
-  useEscapeBack(voiding ? () => setVoiding(false) : selectedId ? () => setSelectedId(null) : null)
+  // 29/11/2026: devolver platos sueltos (devolución parcial con su NC).
+  const [refundOpen, setRefundOpen] = useState(false)
+  const [refundBusy, setRefundBusy] = useState(false)
+  // El diálogo de devolución cierra con su propio Escape: acá no se cierra la venta debajo.
+  useEscapeBack(refundOpen ? null : voiding ? () => setVoiding(false) : selectedId ? () => setSelectedId(null) : null)
   const [voidReason, setVoidReason] = useState<VoidReason | null>(null)
   const [voidBusy, setVoidBusy] = useState(false)
   const [downloading, setDownloading] = useState<"pdf" | "xlsx" | null>(null)
@@ -191,6 +196,24 @@ export function SalesDashboard() {
       setVoidBusy(false)
     }
   }, [tenantId, voidReason, flash, load])
+
+  const handleRefund = useCallback(async (row: SaleViewRow, req: RefundRequest) => {
+    if (!tenantId || !row.posId) return
+    setRefundBusy(true)
+    try {
+      const res = await refundOrderLines(tenantId, row.posId, req)
+      const amount = view?.revenueVisible ? ` de ${formatCurrency(res.amount)}` : ""
+      flash("success", `Devolución${amount} registrada en la caja.${res.creditNote ? " Nota de crédito emitida." : ""}${res.fiscalNotice ? ` ${res.fiscalNotice}` : ""}`)
+      setRefundOpen(false)
+      void load()
+    } catch (err) {
+      if (!(isPosApiError(err) && err.code === "approval_cancelled")) {
+        flash("error", err instanceof Error ? err.message : "No se pudo registrar la devolución")
+      }
+    } finally {
+      setRefundBusy(false)
+    }
+  }, [tenantId, view?.revenueVisible, flash, load])
 
   const handleDownload = useCallback(async (format: "pdf" | "xlsx") => {
     if (!tenantId) return
@@ -321,6 +344,7 @@ export function SalesDashboard() {
                   {item.modifiers.length > 0 && <span className="sale-line-sub">{item.modifiers.join(" · ")}</span>}
                   {item.notes && <span className="sale-line-note">{item.notes}</span>}
                   {item.discount && <span className="sale-line-disc">Descuento {item.discount.kind === "percent" ? `${item.discount.value}% ` : ""}{showMoney ? `−${money(item.discount.amount)}` : ""}</span>}
+                  {item.priceAdjust && <span className="sale-line-sub">Precio {item.priceAdjust.channel ?? "cambiado"}{showMoney ? ` +${money(item.priceAdjust.amount)}` : ""}</span>}
                 </div>
                 {showMoney && <span className="sale-money">{money(item.total)}</span>}
               </li>
@@ -357,6 +381,22 @@ export function SalesDashboard() {
           {selected.fiscal.state === "none" && !selected.voided && (
             <p className="text-sm text-muted">Sin comprobante electrónico. Se puede facturar desde Facturación o desde la mesa al cobrar.</p>
           )}
+          {(selected.refunds ?? []).length > 0 && (
+            <>
+              <div className="sale-section-title">Devoluciones</div>
+              <ul className="sale-payments">
+                {(selected.refunds ?? []).map((r) => (
+                  <li key={r.id}>
+                    <span>
+                      {new Date(r.at).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} — {VOID_REASON_LABELS[r.reason as VoidReason] ?? r.reason}
+                      <span className="sale-line-sub"> · {r.lines.map((l) => `${l.quantity}× ${l.name}`).join(", ")}{r.creditNote ? " · con nota de crédito" : ""}</span>
+                    </span>
+                    {showMoney && <span className="sale-money text-error">−{money(r.amount)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {selected.voided && (
             <div className="sale-void-info">
               Anulada el {new Date(selected.voided.at).toLocaleString("es-AR")} — {VOID_REASON_LABELS[selected.voided.reason as VoidReason] ?? selected.voided.reason}
@@ -373,7 +413,7 @@ export function SalesDashboard() {
                   </button>
                 ))}
               </div>
-              <p className="cash-help">Se devuelve el total y queda en el cierre de caja. Un cajero necesita el PIN del encargado.{selected.fiscal.state === "invoiced" ? " La factura se anula con su nota de crédito." : ""}</p>
+              <p className="cash-help">Se devuelve {(selected.refunds ?? []).length > 0 ? "lo que queda cobrado (sin lo ya devuelto)" : "el total"} y queda en el cierre de caja. Un cajero necesita el PIN del encargado.{selected.fiscal.state === "invoiced" ? " La factura se anula con su nota de crédito." : ""} Si el error es de un solo plato, usá «Devolver platos».</p>
             </div>
           )}
         </div>
@@ -390,7 +430,10 @@ export function SalesDashboard() {
         voiding ? (
           <button className="btn btn-danger" disabled={!voidReason || voidBusy} onClick={() => { void handleVoid(selected) }}>Anular y devolver</button>
         ) : (
-          <button className="btn btn-secondary" onClick={() => setVoiding(true)}>Anular venta</button>
+          <span style={{ display: "inline-flex", gap: 8 }}>
+            <button className="btn btn-secondary" onClick={() => setRefundOpen(true)}>Devolver platos</button>
+            <button className="btn btn-secondary" onClick={() => setVoiding(true)}>Anular venta</button>
+          </span>
         )
       ) : undefined,
     })
@@ -635,6 +678,17 @@ export function SalesDashboard() {
             )
           })}
         </div>
+      )}
+
+      {refundOpen && selected && (
+        <RefundDialog
+          sale={selected}
+          showMoney={showMoney}
+          needsPin={!showMoney}
+          busy={refundBusy}
+          onConfirm={(req) => { void handleRefund(selected, req) }}
+          onCancel={() => setRefundOpen(false)}
+        />
       )}
 
       {notice && (

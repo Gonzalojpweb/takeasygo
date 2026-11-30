@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { posRoute } from '@/lib/pos-online/route'
 import { PosError } from '@/lib/pos-online/errors'
 import { resolvePosRole } from '@/lib/pos-online/permissions'
-import { listSales } from '@/lib/metrics/salesList'
+import { listSales, redactSaleRow } from '@/lib/metrics/salesList'
 import { SALE_CHANNELS, type SaleChannel } from '@/lib/metrics/sales'
 
 // ============================================================================
@@ -34,12 +34,6 @@ export const GET = posRoute('cash.read', async (ctx) => {
   const revenueVisible = resolvePosRole(ctx.user.role) !== 'cashier'
   const rows = revenueVisible
     ? result.rows
-    : result.rows.map((r) => ({
-        ...r,
-        total: null,
-        discounts: null,
-        items: r.items.map((i) => ({ ...i, total: null, discount: i.discount ? { ...i.discount, amount: null } : null })),
-        payments: r.payments.map((x) => ({ ...x, amount: null })),
-      }))
+    : result.rows.map((r) => redactSaleRow(r))
   return NextResponse.json({ ...result, rows, revenueVisible })
 })

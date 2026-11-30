@@ -67,6 +67,8 @@ export interface SaleRow {
   platform: string | null
   guests: number | null
   items: {
+    /** id de la línea: para devolver platos (29/11/2026). Ausente en ventas viejas del caché. */
+    lineId?: string | null
     name: string
     quantity: number
     total: number | null
@@ -74,12 +76,27 @@ export interface SaleRow {
     notes: string | null
     course: string | null
     discount: { kind: string; value: number; amount: number | null } | null
+    /** Precio cambiado al cobrar (app externa). */
+    priceAdjust?: { amount: number | null; reason: string; channel: string | null } | null
+    comboComponent?: boolean
+    comboInstanceId?: string | null
   }[]
   payments: { method: string; amount: number | null; reference: string | null }[]
   paymentMethod: string | null
   discounts: number | null
   total: number | null
   voided: { at: string; reason: string } | null
+  /** Devoluciones parciales (29/11/2026). `total` ya está neto. */
+  refunds?: {
+    id: string
+    at: string
+    reason: string
+    note: string | null
+    amount: number | null
+    lines: { name: string; quantity: number; amount: number | null }[]
+    parts: { method: string; amount: number | null }[]
+    creditNote: string | null
+  }[]
   chargedInPos: boolean
 }
 

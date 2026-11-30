@@ -1,5 +1,5 @@
 import type { Order, OrderItem, Table } from "@takeasygo/types"
-import { Clock, Users, LayoutGrid, Receipt, Percent, X, CalendarClock, Plus } from "lucide-react"
+import { Clock, Users, LayoutGrid, Receipt, Percent, X, CalendarClock, Plus, Tags } from "lucide-react"
 import { formatCurrency } from "../../utils/format"
 import { formatElapsed, type TableActivity } from "../../hooks/useTableActivity"
 import { MESA_STATUS_LABEL } from "../shared/MesaCard"
@@ -33,6 +33,8 @@ interface TableDetailProps {
   reservation?: { time: string; name: string; partySize: number; notes?: string; spaceName?: string | null; phoneTail?: string }
   onVoidItem?: (order: Order, item: OrderItem) => void
   onDiscountItem?: (order: Order, item: OrderItem) => void
+  /** 29/11/2026: cobrar otro precio por unidad (pedido de app externa). */
+  onPriceItem?: (order: Order, item: OrderItem) => void
   onAddProducts?: () => void
 }
 
@@ -41,10 +43,11 @@ function isEditable(order: Order): boolean {
   return (order.status === "pending" || order.status === "confirmed") && !order.payments?.length
 }
 
-export function TableDetail({ table, activity, orders, now, reservation, onVoidItem, onDiscountItem, onAddProducts }: TableDetailProps) {
+export function TableDetail({ table, activity, orders, now, reservation, onVoidItem, onDiscountItem, onPriceItem, onAddProducts }: TableDetailProps) {
   const rounds = [...orders].sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt))
   const lines = rounds.flatMap((o) => o.items)
   const discounts = lines.reduce((s, i) => s + (i.discount?.amount ?? 0), 0)
+  const adjusts = lines.reduce((s, i) => s + (i.priceAdjust?.amount ?? 0), 0)
   const total = rounds.reduce((s, o) => s + o.total, 0)
   const paid = rounds.filter((o) => o.payments?.length).reduce((s, o) => s + o.total, 0)
   const units = lines.reduce((s, i) => s + i.quantity, 0)
@@ -131,12 +134,23 @@ export function TableDetail({ table, activity, orders, now, reservation, onVoidI
                             Desc. {item.discount.kind === "percent" ? `${item.discount.value}%` : ""} −{formatCurrency(item.discount.amount)}
                           </span>
                         )}
+                        {item.priceAdjust && (
+                          <span className="mesa-panel-discount">
+                            Precio {item.priceAdjust.channel ?? "cambiado"} +{formatCurrency(item.priceAdjust.amount)}
+                          </span>
+                        )}
                       </div>
                       <span className="tdetail-line-price">{formatCurrency(item.total)}</span>
                       <span className="tdetail-line-actions">
                         {onDiscountItem && item.lineId && !paidRound && (
                           <button type="button" className={`tdetail-icon tdetail-icon--green${item.discount ? " active" : ""}`} onClick={() => onDiscountItem(order, item)} aria-label={`Descuento en ${item.name}`} title="Descuento">
                             <Percent size={16} aria-hidden />
+                          </button>
+                        )}
+                        {/* La promo automática de la carta se reemplaza; un descuento manual no (el server lo rechaza). */}
+                        {onPriceItem && item.lineId && !paidRound && !item.comboComponent && (!item.discount || item.discount.reason === "promotion") && (
+                          <button type="button" className={`tdetail-icon tdetail-icon--green${item.priceAdjust ? " active" : ""}`} onClick={() => onPriceItem(order, item)} aria-label={`Otro precio para ${item.name}`} title="Otro precio (app externa)">
+                            <Tags size={16} aria-hidden />
                           </button>
                         )}
                         {onVoidItem && item.lineId && editable && (
@@ -160,6 +174,7 @@ export function TableDetail({ table, activity, orders, now, reservation, onVoidI
       {rounds.length > 0 && (
         <footer className="tdetail-totals">
           {discounts > 0 && <div><span>Descuentos</span><span className="text-success">−{formatCurrency(discounts)}</span></div>}
+          {adjusts > 0 && <div><span>Precio de app externa</span><span>+{formatCurrency(adjusts)}</span></div>}
           {paid > 0 && <div><span>Ya cobrado</span><span>{formatCurrency(paid)}</span></div>}
           <div className="tdetail-grand"><span>{paid > 0 ? "Falta cobrar" : "Total"}</span><span>{formatCurrency(total - paid)}</span></div>
         </footer>

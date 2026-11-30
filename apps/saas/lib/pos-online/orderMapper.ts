@@ -155,6 +155,18 @@ export interface SaasOrderItemDraft {
     approvedBy?: string | null
     at?: Date
   } | null
+  /** Ajuste de precio hacia arriba al cobrar (29/11/2026, lib/pos-online/priceAdjust). */
+  posPriceAdjust?: {
+    amountCents: number
+    unitCents: number | null
+    scope: 'item' | 'order'
+    reason: 'external_app' | 'price_update' | 'other'
+    channel: string | null
+    note: string | null
+    by: string
+    approvedBy: string | null
+    at: Date
+  } | null
   /** Presente en documentos leídos de Mongo (id de la línea). */
   _id?: mongoose.Types.ObjectId
 }
@@ -414,6 +426,17 @@ export interface PosOrderContract {
   paymentSource?: 'pos_charged'
   /** Venta anulada (Order.voided). */
   voided?: { at: Date; reason: string }
+  /** Devoluciones parciales (Order.posRefunds, 29/11/2026). */
+  refunds?: {
+    id: string
+    at: Date
+    reason: string
+    note?: string
+    amount: number
+    lines: { lineId: string; name: string; quantity: number; amount: number }[]
+    parts: { method: PaymentMethod; amount: number }[]
+    creditNote?: 'electronic' | 'controller'
+  }[]
   /** Cuándo se comandó (mandó a cocina): statusTimestamps.confirmedAt. */
   sentToKitchenAt?: Date
   createdAt: Date
@@ -452,6 +475,16 @@ export function toPosOrder(doc: {
   notes?: string | null
   posPayments?: { method: string; amount: number; reference?: string | null }[] | null
   voided?: { at: Date; reason: string } | null
+  posRefunds?: {
+    refundId: string
+    at: Date
+    reason: string
+    note?: string | null
+    amount: number
+    lines: { lineId: string; name: string; quantity: number; amount: number }[]
+    parts: { method: string; amount: number }[]
+    creditNote?: { kind: 'electronic' | 'controller' } | null
+  }[] | null
   statusTimestamps?: { confirmedAt?: Date | null } | null
   createdAt: Date
   updatedAt: Date
@@ -471,6 +504,20 @@ export function toPosOrder(doc: {
   return {
     ...(payments ? { payments, paymentSource: 'pos_charged' as const } : {}),
     ...(doc.voided ? { voided: { at: doc.voided.at, reason: doc.voided.reason } } : {}),
+    ...(doc.posRefunds?.length
+      ? {
+          refunds: doc.posRefunds.map((r) => ({
+            id: r.refundId,
+            at: r.at,
+            reason: r.reason,
+            ...(r.note ? { note: r.note } : {}),
+            amount: r.amount,
+            lines: r.lines.map((l) => ({ lineId: l.lineId, name: l.name, quantity: l.quantity, amount: l.amount })),
+            parts: r.parts.map((p) => ({ method: p.method as PaymentMethod, amount: p.amount })),
+            ...(r.creditNote ? { creditNote: r.creditNote.kind } : {}),
+          })),
+        }
+      : {}),
     id: doc.posId,
     tenantId: doc.tenantId.toString(),
     source: doc.source ?? 'pos',
@@ -491,6 +538,18 @@ export function toPosOrder(doc: {
               scope: i.posDiscount.scope,
               reason: i.posDiscount.reason,
               ...(i.posDiscount.note ? { note: i.posDiscount.note } : {}),
+            },
+          }
+        : {}),
+      ...(i.posPriceAdjust && i.posPriceAdjust.amountCents > 0
+        ? {
+            priceAdjust: {
+              amount: i.posPriceAdjust.amountCents,
+              ...(i.posPriceAdjust.unitCents ? { unit: i.posPriceAdjust.unitCents } : {}),
+              scope: i.posPriceAdjust.scope,
+              reason: i.posPriceAdjust.reason,
+              ...(i.posPriceAdjust.channel ? { channel: i.posPriceAdjust.channel } : {}),
+              ...(i.posPriceAdjust.note ? { note: i.posPriceAdjust.note } : {}),
             },
           }
         : {}),

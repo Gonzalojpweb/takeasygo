@@ -47,10 +47,11 @@ import { VoidTableDialog } from "../shared/VoidTableDialog"
 import { ReprintComandaDialog, type ComandaStation } from "../shared/ReprintComandaDialog"
 import { ConfirmDialog } from "../shared/ConfirmDialog"
 import { DiscountDialog } from "../shared/DiscountDialog"
+import { PriceAdjustDialog } from "../shared/PriceAdjustDialog"
 import { NetworkBenefitDialog } from "../shared/NetworkBenefitDialog"
 import { useDiscountPolicy, evaluateForCurrentUser } from "../../services/discount-policy"
 import { formatCurrency, timeAgo } from "../../utils/format"
-import { fireCourse, recordPayments, takeOfflineInvoiceReason, settleToDelivered, setOrderCustomerPhone, voidSentItem, type ItemVoidReason, discountOrderLine, removeOrderLineDiscount, discountTable, removeTableDiscounts, type DiscountRequest, discountOrder, discountOrderLines, expectedDiscountCents, DISCOUNT_REASONS, reprintComanda, applyNetworkBenefit } from "../../services/order"
+import { fireCourse, recordPayments, takeOfflineInvoiceReason, settleToDelivered, setOrderCustomerPhone, voidSentItem, type ItemVoidReason, discountOrderLine, removeOrderLineDiscount, discountTable, removeTableDiscounts, type DiscountRequest, discountOrder, discountOrderLines, expectedDiscountCents, DISCOUNT_REASONS, reprintComanda, applyNetworkBenefit, adjustOrderPrice, adjustOrderLinesPrice, removeOrderPriceAdjust, adjustTablePrice, removeTablePriceAdjust, PRICE_ADJUST_REASONS, type PriceAdjustRequest } from "../../services/order"
 import { printPrecuenta, voidTable } from "../../services/table"
 import type { TableVoidReason } from "@takeasygo/business/browser"
 import { sendWaiterOrderToKitchen } from "../../services/waiter-order"
@@ -61,7 +62,7 @@ import { db } from "../../db/dexie"
 import { connectSocket } from "../../services/socket-client"
 import {
   UtensilsCrossed, Store, Calendar, Smartphone, Bike, PackageCheck,
-  Plus, Users, Receipt, Unlock, Printer, Split, Percent, Gift, Flame, ArrowLeftRight, CalendarClock, DoorOpen, UserCheck, UserX, Unlink, Ban,
+  Plus, Users, Receipt, Unlock, Printer, Split, Percent, Gift, Flame, ArrowLeftRight, CalendarClock, DoorOpen, UserCheck, UserX, Unlink, Ban, Tags,
 } from "lucide-react"
 import { confirmTransferPayment, notifyStatusToSyncLayer } from "../../services/sync-api"
 import { transformExternalOrder, cancelExternalOrder, updateExternalOrderStatus, advanceExternalOrder } from "../../services/external-orders"
@@ -261,6 +262,15 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
   const [mostradorLineDiscounts, setMostradorLineDiscounts] = useState<Record<number, DiscountRequest>>({})
   const [mostradorLineSig, setMostradorLineSig] = useState<string | null>(null)
   const [lineDiscountIdx, setLineDiscountIdx] = useState<number | null>(null)
+  // 29/11/2026: cobrar otro precio (pedido de app externa). Mostrador: importe
+  // final de toda la venta o precio por unidad de un plato del carrito; se
+  // aplican al cobrar, apenas se crea la orden. Mesa: sobre las rondas.
+  const [mostradorPriceAdjust, setMostradorPriceAdjust] = useState<PriceAdjustRequest | null>(null)
+  const [mostradorLineAdjusts, setMostradorLineAdjusts] = useState<Record<number, PriceAdjustRequest>>({})
+  const [mostradorAdjustSig, setMostradorAdjustSig] = useState<string | null>(null)
+  const [priceAdjustTarget, setPriceAdjustTarget] = useState<
+    { scope: "mostrador" } | { scope: "cart-line"; idx: number } | { scope: "table" } | { scope: "line"; order: Order; item: OrderItem } | null
+  >(null)
   // Política de descuentos del comercio (copia del equipo + server).
   const { policy: discountPolicy } = useDiscountPolicy(tenantId)
   // Fase B: abrir la mesa pide comensales; también se corrigen desde la mesa.
@@ -559,8 +569,8 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
   // toda la venta), como en el server: una línea tiene un solo descuento.
   const cartPromos = useMemo(
     () => cartPromoDiscounts(cart, products, menuDiscounts, selectedTableId ? "dine-in" : "takeaway",
-      (idx) => view === "mostrador" && (Boolean(mostradorDiscount) || Boolean(mostradorLineDiscounts[idx]))),
-    [cart, products, menuDiscounts, selectedTableId, view, mostradorDiscount, mostradorLineDiscounts]
+      (idx) => view === "mostrador" && (Boolean(mostradorDiscount) || Boolean(mostradorLineDiscounts[idx]) || Boolean(mostradorPriceAdjust) || Boolean(mostradorLineAdjusts[idx]))),
+    [cart, products, menuDiscounts, selectedTableId, view, mostradorDiscount, mostradorLineDiscounts, mostradorPriceAdjust, mostradorLineAdjusts]
   )
   const cartPromoCents = useMemo(() => cartPromos.reduce((s, p) => s + (p?.cents ?? 0), 0), [cartPromos])
   /** Lo que suma el carrito con las promos de la carta. */
@@ -635,6 +645,31 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
     [view, mostradorDiscount, cart, mostradorLineDiscountCents]
   )
   const cartSignature = useMemo(() => cart.map((i) => `${i.productId}:${i.quantity}:${i.total}`).join("|"), [cart])
+
+  /** Lo que suma el precio cambiado de un plato del carrito (sobre su total de carta). */
+  const lineAdjustCentsOf = useCallback(
+    (idx: number) => {
+      const a = mostradorLineAdjusts[idx]
+      const line = cart[idx]
+      return a && line ? Math.max(0, a.valueCents * line.quantity - line.total) : 0
+    },
+    [mostradorLineAdjusts, cart]
+  )
+  /** Mostrador: lo que el precio cambiado suma al total a cobrar (como el server). */
+  const mostradorAdjustCents = useMemo(() => {
+    if (view !== "mostrador" || cart.length === 0) return 0
+    if (mostradorPriceAdjust) return Math.max(0, mostradorPriceAdjust.valueCents - cartTotal)
+    return Object.keys(mostradorLineAdjusts).reduce((sum, k) => sum + lineAdjustCentsOf(Number(k)), 0)
+  }, [view, cart.length, mostradorPriceAdjust, mostradorLineAdjusts, lineAdjustCentsOf, cartTotal])
+
+  // Si la venta cambia, el precio cambiado se descarta (los índices o el total ya no son los mismos).
+  useEffect(() => {
+    if (mostradorAdjustSig === null || mostradorAdjustSig === cartSignature) return
+    setMostradorLineAdjusts({})
+    setMostradorPriceAdjust(null)
+    setMostradorAdjustSig(null)
+    showToast("Cambió la venta: volvé a cargar el precio de la app", "info")
+  }, [cartSignature, mostradorAdjustSig, showToast])
 
   // Si el carrito cambia (se agrega, quita o edita un plato), los descuentos
   // por plato se descartan: el índice ya no apunta al mismo plato.
@@ -1051,6 +1086,29 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
     }
   }, [tenantId, discountTarget, selectedTableId, runDiscount])
 
+  // ── 29/11/2026: cobrar otro precio en la mesa (el server pide PIN al cajero) ──
+  const handlePriceAdjustConfirm = useCallback((req: PriceAdjustRequest) => {
+    if (!tenantId || !priceAdjustTarget) return
+    if (priceAdjustTarget.scope === "table") {
+      if (!selectedTableId) return
+      void runDiscount(async () => { await adjustTablePrice(tenantId, selectedTableId, req); setPriceAdjustTarget(null) }, "Precio de la cuenta actualizado")
+    } else if (priceAdjustTarget.scope === "line" && priceAdjustTarget.item.lineId) {
+      const { order, item } = priceAdjustTarget
+      void runDiscount(async () => { await adjustOrderPrice(tenantId, order.id, req, item.lineId); setPriceAdjustTarget(null) }, `Precio de ${item.name} actualizado`)
+    }
+  }, [tenantId, priceAdjustTarget, selectedTableId, runDiscount])
+
+  const handlePriceAdjustRemove = useCallback(() => {
+    if (!tenantId || !priceAdjustTarget) return
+    if (priceAdjustTarget.scope === "table") {
+      if (!selectedTableId) return
+      void runDiscount(async () => { await removeTablePriceAdjust(tenantId, selectedTableId); setPriceAdjustTarget(null) }, "Volvió al precio de carta")
+    } else if (priceAdjustTarget.scope === "line" && priceAdjustTarget.item.lineId) {
+      const { order, item } = priceAdjustTarget
+      void runDiscount(async () => { await removeOrderPriceAdjust(tenantId, order.id, item.lineId); setPriceAdjustTarget(null) }, "Volvió al precio de carta")
+    }
+  }, [tenantId, priceAdjustTarget, selectedTableId, runDiscount])
+
   const handleMoveTarget = useCallback((tableId: string) => {
     if (tableId === selectedTableId) return
     const target = tables.find((t) => t.id === tableId)
@@ -1290,6 +1348,11 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
       }
 
       const lineDiscountEntries = !selectedTableId && !mostradorDiscount ? Object.entries(mostradorLineDiscounts) : []
+      const lineAdjustEntries = !selectedTableId && !mostradorPriceAdjust ? Object.entries(mostradorLineAdjusts) : []
+      if (!selectedTableId && (mostradorPriceAdjust || lineAdjustEntries.length > 0) && !getOfflineStatus().online) {
+        showErrorToast("Sin internet no se puede cobrar otro precio: quitalo o esperá a que vuelva la conexión.")
+        return
+      }
       if (lineDiscountEntries.length > 0 && !getOfflineStatus().online) {
         showErrorToast("Sin internet no se puede descontar por plato: quitá esos descuentos y usá «Descuento» a toda la venta.")
         return
@@ -1338,6 +1401,21 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
             return { lineId: line.lineId, discount }
           })
           order = await discountOrderLines(tenantId, order.id, lines)
+        }
+        // 29/11/2026: precio de app externa (importe final o por plato).
+        if (!selectedTableId && mostradorPriceAdjust) {
+          order = await adjustOrderPrice(tenantId, order.id, mostradorPriceAdjust)
+        } else if (lineAdjustEntries.length > 0) {
+          const created = order
+          const adjustLines = lineAdjustEntries.map(([k, req]) => {
+            const idx = Number(k)
+            const line = created.items[idx]
+            if (!line?.lineId || line.productId !== cart[idx]?.productId) {
+              throw new Error("No se pudo ubicar un plato para el precio cambiado. Revisá la venta y cobrá de nuevo.")
+            }
+            return { lineId: line.lineId, req }
+          })
+          order = await adjustOrderLinesPrice(tenantId, order.id, adjustLines)
         }
         if (!toCharge.some((o) => o.id === order.id)) toCharge.push(order)
       }
@@ -1472,6 +1550,9 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
       setMostradorDiscount(null)
       setMostradorLineDiscounts({})
       setMostradorLineSig(null)
+      setMostradorPriceAdjust(null)
+      setMostradorLineAdjusts({})
+      setMostradorAdjustSig(null)
       setScene("cierre")
     } catch (err) {
       console.error("[Counter] Payment failed:", err)
@@ -1484,7 +1565,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
       setPaying(false)
       setCharging(null)
     }
-  }, [tenantId, paying, view, sendToKitchen, clubPhone, selectedTableId, selectedTable, unpaidTableOrders, tableOrders, cart.length, cartToOrderItems, createOrder, occupyTable, bindTableOrder, freeTable, processPayment, jwt, showErrorToast, fiscalConfig, invoiceChoice, pointEnabled, mostradorDiscount, mostradorLineDiscounts, cart])
+  }, [tenantId, paying, view, sendToKitchen, clubPhone, selectedTableId, selectedTable, unpaidTableOrders, tableOrders, cart.length, cartToOrderItems, createOrder, occupyTable, bindTableOrder, freeTable, processPayment, jwt, showErrorToast, fiscalConfig, invoiceChoice, pointEnabled, mostradorDiscount, mostradorLineDiscounts, mostradorPriceAdjust, mostradorLineAdjusts, cart])
 
   const handleNewSale = useCallback(() => {
     maybeFreeDraft(selectedTableId)
@@ -1498,6 +1579,9 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
     setMostradorDiscount(null)
     setMostradorLineDiscounts({})
     setMostradorLineSig(null)
+    setMostradorPriceAdjust(null)
+    setMostradorLineAdjusts({})
+    setMostradorAdjustSig(null)
     const defaults: Record<string, Scene> = {
       salon: "salon",
       mostrador: "mostrador_rapido",
@@ -1627,6 +1711,8 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
                   // (sólida); acá no se repite.
                   { id: "split", label: "Dividir cuenta", hint: "Por platos o comensal", icon: Split, tone: "orange" as const, onClick: () => { setCheckoutStartSplit(true); setScene("cobro") } },
                   { id: "discount", label: "Descuento", hint: "A toda la cuenta", icon: Percent, tone: "green" as const, onClick: () => setDiscountTarget({ scope: "table" }) },
+                  // 29/11/2026: pedido de app externa con otro precio (importe final mayor).
+                  { id: "price-adjust", label: "Otro precio", hint: "Pedido de app externa", icon: Tags, tone: "green" as const, onClick: () => setPriceAdjustTarget({ scope: "table" }) },
                   // Multi-rubro etapa 6: QR de beneficio de la red de comercios.
                   ...(benefitOrder ? [{ id: "network-benefit", label: "Beneficio de la red", hint: "QR del cliente", icon: Gift, tone: "green" as const, onClick: () => setBenefitOpen(true) }] : []),
                 ]
@@ -2061,6 +2147,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
               reservation={selectedTable.status === "reserved" ? reservationsByTable.get(selectedTable.id) : undefined}
               onVoidItem={(order, item) => setVoidTarget({ order, item })}
               onDiscountItem={(order, item) => setDiscountTarget({ scope: "line", order, item })}
+              onPriceItem={(order, item) => setPriceAdjustTarget({ scope: "line", order, item })}
               onAddProducts={() => setScene("productos")}
             />
           )}
@@ -2260,6 +2347,13 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
                 total: mostradorDiscountCents,
                 general: Boolean(mostradorDiscount),
               } : undefined}
+              lineAdjust={isMostradorView ? {
+                amountOf: (idx) => (mostradorPriceAdjust ? 0 : lineAdjustCentsOf(idx)),
+                labelOf: (idx) => mostradorLineAdjusts[idx]?.channel ?? PRICE_ADJUST_REASONS[mostradorLineAdjusts[idx]?.reason ?? "other"],
+                onEdit: (idx) => setPriceAdjustTarget({ scope: "cart-line", idx }),
+                total: mostradorAdjustCents,
+                general: Boolean(mostradorPriceAdjust),
+              } : undefined}
             />
           )}
 
@@ -2267,8 +2361,8 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
             <div className="checkout-scene">
               <div className="checkout-scene-inner">
                 <CheckoutPanel
-                  key={`${chargeTotal}-${mostradorDiscountCents}`}
-                  total={chargeTotal - mostradorDiscountCents}
+                  key={`${chargeTotal}-${mostradorDiscountCents}-${mostradorAdjustCents}`}
+                  total={chargeTotal - mostradorDiscountCents + mostradorAdjustCents}
                   busy={paying}
                   onConfirm={handlePay}
                   discount={{
@@ -2281,10 +2375,17 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
                         : undefined,
                     onEdit: () => setMostradorDiscountOpen(true),
                   }}
+                  priceAdjust={isMostradorView && cart.length > 0 ? {
+                    appliedCents: mostradorAdjustCents,
+                    label: mostradorPriceAdjust
+                      ? mostradorPriceAdjust.channel ?? PRICE_ADJUST_REASONS[mostradorPriceAdjust.reason]
+                      : Object.keys(mostradorLineAdjusts).length > 0 ? `por plato (${Object.keys(mostradorLineAdjusts).length})` : undefined,
+                    onEdit: () => setPriceAdjustTarget({ scope: "mostrador" }),
+                  } : undefined}
                   sendToKitchen={{ value: sendToKitchen, onChange: setSendToKitchen }}
                   clubPhone={{ value: clubPhone, onChange: setClubPhone }}
                   invoice={{ config: fiscalConfig, value: invoiceChoice, onChange: setInvoiceChoice }}
-                  splitLines={splitLines}
+                  splitLines={mostradorAdjustCents > 0 ? undefined : splitLines}
                 />
               </div>
             </div>
@@ -2439,6 +2540,10 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
             if (Object.keys(mostradorLineDiscounts).length > 0) showToast("Se reemplazaron los descuentos por plato por uno a toda la venta", "info")
             setMostradorLineDiscounts({})
             setMostradorLineSig(null)
+            if (mostradorPriceAdjust || Object.keys(mostradorLineAdjusts).length > 0) showToast("Se quitó el precio de la app: la venta lleva descuento", "info")
+            setMostradorPriceAdjust(null)
+            setMostradorLineAdjusts({})
+            setMostradorAdjustSig(null)
             setMostradorDiscount(d)
             setMostradorDiscountBase(cartTotal)
             setMostradorDiscountOpen(false)
@@ -2462,6 +2567,13 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
               if (mostradorDiscount) showToast("Se reemplazó el descuento a toda la venta por descuentos por plato", "info")
               setMostradorDiscount(null)
               setMostradorDiscountBase(null)
+              if (mostradorPriceAdjust || mostradorLineAdjusts[idx]) showToast("Se quitó el precio de la app de ese plato: lleva descuento", "info")
+              setMostradorPriceAdjust(null)
+              setMostradorLineAdjusts((prev) => {
+                const next = { ...prev }
+                delete next[idx]
+                return next
+              })
               setMostradorLineDiscounts((prev) => ({ ...prev, [idx]: d }))
               setMostradorLineSig(cartSignature)
               setLineDiscountIdx(null)
@@ -2499,6 +2611,107 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
             onConfirm={handleDiscountConfirm}
             onRemove={handleDiscountRemove}
             onCancel={() => setDiscountTarget(null)}
+          />
+        )
+      })()}
+      {priceAdjustTarget && (() => {
+        const t = priceAdjustTarget
+        const needsPin = !canAuthorize
+        // Mostrador: se guarda en el carrito y se aplica al cobrar (con el PIN ahí).
+        if (t.scope === "mostrador") {
+          return (
+            <PriceAdjustDialog
+              target="Mostrador, toda la venta"
+              mode="final"
+              current={cartTotal}
+              hasAdjust={Boolean(mostradorPriceAdjust) || Object.keys(mostradorLineAdjusts).length > 0}
+              needsPin={needsPin}
+              onConfirm={(req) => {
+                if (mostradorDiscount || Object.keys(mostradorLineDiscounts).length > 0) showToast("Se quitaron los descuentos: la venta se cobra al precio de la app", "info")
+                setMostradorDiscount(null)
+                setMostradorDiscountBase(null)
+                setMostradorLineDiscounts({})
+                setMostradorLineSig(null)
+                setMostradorLineAdjusts({})
+                setMostradorPriceAdjust(req)
+                setMostradorAdjustSig(cartSignature)
+                setPriceAdjustTarget(null)
+              }}
+              onRemove={() => { setMostradorPriceAdjust(null); setMostradorLineAdjusts({}); setMostradorAdjustSig(null); setPriceAdjustTarget(null) }}
+              onCancel={() => setPriceAdjustTarget(null)}
+            />
+          )
+        }
+        if (t.scope === "cart-line") {
+          const line = cart[t.idx]
+          if (!line) return null
+          return (
+            <PriceAdjustDialog
+              target={`${line.quantity}× ${line.name}`}
+              mode="unit"
+              current={Math.round(line.total / Math.max(1, line.quantity))}
+              quantity={line.quantity}
+              hasAdjust={Boolean(mostradorLineAdjusts[t.idx])}
+              needsPin={needsPin}
+              onConfirm={(req) => {
+                if (mostradorDiscount || mostradorLineDiscounts[t.idx]) showToast("Se quitó el descuento: el plato se cobra al precio de la app", "info")
+                setMostradorDiscount(null)
+                setMostradorDiscountBase(null)
+                setMostradorLineDiscounts((prev) => {
+                  const next = { ...prev }
+                  delete next[t.idx]
+                  return next
+                })
+                setMostradorPriceAdjust(null)
+                setMostradorLineAdjusts((prev) => ({ ...prev, [t.idx]: req }))
+                setMostradorAdjustSig(cartSignature)
+                setPriceAdjustTarget(null)
+              }}
+              onRemove={() => {
+                setMostradorLineAdjusts((prev) => {
+                  const next = { ...prev }
+                  delete next[t.idx]
+                  return next
+                })
+                setPriceAdjustTarget(null)
+              }}
+              onCancel={() => setPriceAdjustTarget(null)}
+            />
+          )
+        }
+        if (!selectedTable) return null
+        if (t.scope === "table") {
+          const accountLines = unpaidTableOrders.flatMap((o) => o.items)
+          // Base = la cuenta sin precios cambiados (el nuevo importe final los reemplaza).
+          const base = accountLines.reduce((s, i) => s + i.total - (i.priceAdjust?.amount ?? 0) + (i.discount && i.discount.reason === "promotion" ? i.discount.amount : 0), 0)
+          return (
+            <PriceAdjustDialog
+              target={`Mesa ${selectedTable.number}, toda la cuenta`}
+              mode="final"
+              current={base}
+              hasAdjust={accountLines.some((i) => i.priceAdjust)}
+              needsPin={needsPin}
+              busy={discountBusy}
+              onConfirm={handlePriceAdjustConfirm}
+              onRemove={handlePriceAdjustRemove}
+              onCancel={() => setPriceAdjustTarget(null)}
+            />
+          )
+        }
+        const item = t.item
+        const unitList = Math.round((item.total - (item.priceAdjust?.amount ?? 0) + (item.discount?.amount ?? 0)) / Math.max(1, item.quantity))
+        return (
+          <PriceAdjustDialog
+            target={`${item.quantity}× ${item.name}`}
+            mode="unit"
+            current={unitList}
+            quantity={item.quantity}
+            hasAdjust={Boolean(item.priceAdjust)}
+            needsPin={needsPin}
+            busy={discountBusy}
+            onConfirm={handlePriceAdjustConfirm}
+            onRemove={handlePriceAdjustRemove}
+            onCancel={() => setPriceAdjustTarget(null)}
           />
         )
       })()}

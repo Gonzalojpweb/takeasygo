@@ -8,6 +8,8 @@ import Location from '@/models/Location'
 import { DEFAULT_TIMEZONE, getDayAndMidnightInTimezone, getTodayStrInTimezone } from '@/lib/restaurant-time'
 import { FiscalIssueError, resolveReceiver, type ReceiverInput } from './issue'
 import { buildFiscalLines, ivaRatesForLocation } from './order-lines'
+import { netPosPayments } from '@/lib/pos-online/refunds'
+import { resolveIvaRate } from '@takeasygo/business'
 
 // ============================================================================
 // Controladores fiscales homologados — orden de ejecución 31/10 (fase 3)
@@ -93,7 +95,7 @@ export async function enqueueControllerInvoice(input: {
   if (existing) return existing
 
   const order = await Order.findOne({ _id: input.orderId, tenantId })
-    .select('_id locationId total status items deliveryCost posPayments payment.method')
+    .select('_id locationId total status items deliveryCost posPayments posRefunds payment.method')
     .lean<{
       _id: mongoose.Types.ObjectId
       locationId: mongoose.Types.ObjectId
@@ -101,7 +103,8 @@ export async function enqueueControllerInvoice(input: {
       status: string
       items: { menuItemId?: mongoose.Types.ObjectId; name: string; quantity: number; subtotal: number }[]
       deliveryCost?: number
-      posPayments?: { method: string; amount: number }[]
+      posPayments?: { posId: string; method: string; amount: number }[]
+      posRefunds?: { parts: { partPosId: string; method: string; amount: number }[] }[]
       payment?: { method?: string }
     }>()
   if (!order) throw new FiscalIssueError('Orden no encontrada', 404)
@@ -142,8 +145,9 @@ export async function enqueueControllerInvoice(input: {
         totalCents: order.total,
         discountCents,
         // Pedido online: no tiene partes de cobro del POS, sí un medio de pago.
+        // 29/11/2026: cobro NETO de devoluciones parciales (suma = total).
         payments: order.posPayments?.length
-          ? order.posPayments.map((p) => ({ method: p.method, amountCents: p.amount }))
+          ? netPosPayments(order.posPayments, order.posRefunds).filter((p) => p.amount > 0).map((p) => ({ method: p.method, amountCents: p.amount }))
           : order.payment?.method
             ? [{ method: order.payment.method, amountCents: order.total }]
             : [],
@@ -276,6 +280,21 @@ export async function creditNoteForControllerOrder(input: {
   const idempotencyKey = `controller:credit:${input.orderId}`
   const existing = await FiscalControllerJob.findOne({ tenantId, idempotencyKey })
   if (existing) return { kind: 'queued', job: existing }
+
+  // 29/11/2026: con devoluciones parciales ya acreditadas en el equipo, la NC
+  // final lleva solo lo que queda (las líneas de la orden hoy, cobro neto).
+  let payload = invoice.payload as Record<string, unknown>
+  const partials = await FiscalControllerJob.countDocuments({
+    tenantId,
+    operation: 'credit_note',
+    idempotencyKey: { $regex: `^controller:credit:${input.orderId}:` },
+    status: { $nin: ['cancelled', 'failed', 'expired'] },
+  })
+  if (partials > 0) {
+    const remaining = await remainingControllerPayload(tenantId, input.orderId)
+    if (!remaining) return { kind: 'none' }
+    payload = { ...payload, ...remaining }
+  }
   try {
     const job = await FiscalControllerJob.create({
       tenantId,
@@ -284,7 +303,112 @@ export async function creditNoteForControllerOrder(input: {
       operation: 'credit_note',
       device: invoice.device,
       payload: {
-        ...invoice.payload,
+        ...payload,
+        origin: { documentType: invoice.result.documentType, pointOfSale: invoice.result.pointOfSale, number: invoice.result.number },
+      },
+      expiresAt: new Date(Date.now() + DOCUMENT_PENDING_TTL_MS),
+      idempotencyKey,
+      createdBy: input.userId,
+    })
+    return { kind: 'queued', job }
+  } catch (err) {
+    if ((err as { code?: number })?.code === 11000) {
+      const winner = await FiscalControllerJob.findOne({ tenantId, idempotencyKey })
+      if (winner) return { kind: 'queued', job: winner }
+    }
+    throw err
+  }
+}
+
+interface OrderForControllerCredit {
+  _id: mongoose.Types.ObjectId
+  locationId: mongoose.Types.ObjectId
+  total: number
+  deliveryCost?: number
+  items: { menuItemId?: mongoose.Types.ObjectId; name: string; quantity: number; subtotal: number }[]
+  posPayments?: { posId: string; method: string; amount: number }[]
+  posRefunds?: { parts: { partPosId: string; method: string; amount: number }[] }[]
+}
+
+function controllerLines(lines: { description: string; quantity: number; grossCents: number; ivaRate: number }[]) {
+  return lines.map((l) => ({
+    description: l.description,
+    quantity: l.quantity,
+    unitPriceCents: Math.round(l.grossCents / Math.max(1, l.quantity)),
+    totalCents: l.grossCents,
+    ivaRate: l.ivaRate,
+  }))
+}
+
+/** Líneas, total y cobro de lo que queda de una venta (después de devoluciones parciales). */
+async function remainingControllerPayload(tenantId: mongoose.Types.ObjectId, orderId: string): Promise<Record<string, unknown> | null> {
+  const order = await Order.findOne({ _id: orderId, tenantId })
+    .select('_id locationId total deliveryCost items posPayments posRefunds')
+    .lean<OrderForControllerCredit>()
+  if (!order || order.total <= 0) return null
+  const profile = await FiscalProfile.findOne({ tenantId }).select('defaultIvaRate').lean<{ defaultIvaRate?: number }>()
+  const rates = await ivaRatesForLocation(tenantId, order.locationId, profile?.defaultIvaRate ?? 21)
+  const { lines, discountCents } = buildFiscalLines(order as never, rates, profile?.defaultIvaRate ?? 21)
+  return {
+    lines: controllerLines(lines),
+    totalCents: order.total,
+    discountCents,
+    payments: netPosPayments(order.posPayments ?? [], order.posRefunds).filter((p) => p.amount > 0).map((p) => ({ method: p.method, amountCents: p.amount })),
+  }
+}
+
+/**
+ * 29/11/2026 — Nota de crédito PARCIAL en la impresora fiscal por una
+ * devolución de platos: las líneas devueltas y de qué medio sale la plata.
+ * Sin comprobante emitido (o frenado) no hace falta NC: devuelve none/stopped
+ * igual que la NC total. Idempotente por devolución.
+ */
+export async function creditNoteForControllerRefund(input: {
+  tenantId: string
+  orderId: string
+  refundId: string
+  lines: { menuItemId: string | null; name: string; quantity: number; amount: number }[]
+  parts: { method: string; amount: number }[]
+  userId: string
+}): Promise<ControllerCreditNoteResult> {
+  const tenantId = new mongoose.Types.ObjectId(input.tenantId)
+  const invoice = await FiscalControllerJob.findOne({ tenantId, idempotencyKey: `controller:invoice:${input.orderId}` })
+  if (!invoice) return { kind: 'none' }
+  if (invoice.status === 'cancelled' || invoice.status === 'failed' || invoice.status === 'expired') return { kind: 'none' }
+  if (invoice.status !== 'confirmed') {
+    throw new FiscalIssueError('El comprobante de la venta está en curso o con resultado desconocido: resolvelo en Facturación antes de devolver.')
+  }
+  if (await FiscalControllerJob.exists({ tenantId, idempotencyKey: `controller:credit:${input.orderId}`, status: { $nin: ['cancelled', 'failed', 'expired'] } })) {
+    throw new FiscalIssueError('La venta ya tiene su nota de crédito total')
+  }
+
+  const idempotencyKey = `controller:credit:${input.orderId}:${input.refundId}`
+  const existing = await FiscalControllerJob.findOne({ tenantId, idempotencyKey })
+  if (existing) return { kind: 'queued', job: existing }
+
+  const profile = await FiscalProfile.findOne({ tenantId }).select('defaultIvaRate').lean<{ defaultIvaRate?: number }>()
+  const defaultRate = profile?.defaultIvaRate ?? 21
+  const rates = await ivaRatesForLocation(tenantId, invoice.locationId, defaultRate)
+  const fallback = resolveIvaRate(null, null, defaultRate)
+  const lines = input.lines
+    .filter((l) => l.amount > 0)
+    .map((l) => ({ description: l.name.slice(0, 200), quantity: l.quantity, grossCents: l.amount, ivaRate: (l.menuItemId && rates.get(l.menuItemId)) || fallback }))
+  const totalCents = lines.reduce((s, l) => s + l.grossCents, 0)
+  if (totalCents <= 0) return { kind: 'none' }
+
+  try {
+    const job = await FiscalControllerJob.create({
+      tenantId,
+      locationId: invoice.locationId,
+      orderId: invoice.orderId,
+      operation: 'credit_note',
+      device: invoice.device,
+      payload: {
+        ...(invoice.payload as Record<string, unknown>),
+        lines: controllerLines(lines),
+        totalCents,
+        discountCents: 0,
+        payments: input.parts.map((p) => ({ method: p.method, amountCents: p.amount })),
         origin: { documentType: invoice.result.documentType, pointOfSale: invoice.result.pointOfSale, number: invoice.result.number },
       },
       expiresAt: new Date(Date.now() + DOCUMENT_PENDING_TTL_MS),

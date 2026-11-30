@@ -99,6 +99,15 @@ export interface IOrderItem {
     at: Date
   } | null
   /**
+   * Ajuste de precio HACIA ARRIBA hecho al cobrar en el POS (29/11/2026): el
+   * cliente retira un pedido de una app externa (PedidosYa, Rappi…) que tiene
+   * otro precio. Suma `amountCents` al importe de la línea sin tocar la carta:
+   * subtotal = price × quantity + posPriceAdjust.amountCents − posDiscount.
+   * `unitCents` = precio cambiado por unidad (acompaña a la cantidad); null =
+   * parte de un importe final de la cuenta (monto fijo).
+   */
+  posPriceAdjust?: IPosPriceAdjust | null
+  /**
    * Nota de cocina por item ("sin cebolla", "bien hecho").
    * El POS la emite en cada OrderItem; sin este campo se perdería al
    * sincronizar y la comanda de cocina saldría incompleta.
@@ -228,6 +237,45 @@ export interface IOrderVoid {
   note: string | null
   /** posId de la caja donde se registró la devolución. */
   registerPosId: string
+}
+
+/** Motivos del ajuste de precio hacia arriba (espejo de lib/pos-online/priceAdjust). */
+export type PosPriceAdjustReason = 'external_app' | 'price_update' | 'other'
+
+export interface IPosPriceAdjust {
+  /** Centavos que se suman a la línea (> 0). */
+  amountCents: number
+  /** Precio cambiado: centavos de más POR UNIDAD (acompaña a la cantidad). null = monto fijo. */
+  unitCents: number | null
+  scope: 'item' | 'order'
+  reason: PosPriceAdjustReason
+  /** App externa de origen (PedidosYa, Rappi…) cuando el motivo es external_app. */
+  channel: string | null
+  note: string | null
+  by: string
+  approvedBy: string | null
+  at: Date
+}
+
+/** Devolución parcial de una venta cobrada (Order.posRefunds). */
+export interface IOrderRefund {
+  refundId: string
+  at: Date
+  by: string
+  byRole: string
+  /** Encargado que la aprobó (el mismo `by` si ya era encargado). */
+  approvedBy: string
+  viaPin: boolean
+  reason: 'load_error' | 'customer_left' | 'complaint' | 'other'
+  note: string | null
+  /** Centavos devueltos (suma de `lines` = suma de `parts`). */
+  amount: number
+  lines: { lineId: string; menuItemId: string | null; name: string; quantity: number; amount: number }[]
+  /** De qué partes del cobro sale la devolución (posPayments.posId). */
+  parts: { partPosId: string; method: string; amount: number }[]
+  registerPosId: string
+  /** Comprobante que la acompaña: NC electrónica, NC del controlador o ninguno. */
+  creditNote: { kind: 'electronic' | 'controller'; id: string } | null
 }
 
 export interface IGroupPayment {
@@ -461,6 +509,14 @@ export interface IOrder extends Document {
    */
   itemVoids?: IOrderItemVoid[]
   /**
+   * Devoluciones PARCIALES de una venta cobrada (29/11/2026). Append-only.
+   * Cada una baja las líneas devueltas (y `total`), registra su devolución en
+   * la caja y, si la venta estaba facturada, su nota de crédito parcial.
+   * `posPayments` NO cambia: lo cobrado neto es posPayments − parts de acá
+   * (lib/pos-online/refunds netPosPayments).
+   */
+  posRefunds?: IOrderRefund[]
+  /**
    * Comensales de la venta (Fase G, KPI obligatorio del POS). Se copia de la
    * mesa a su PRIMERA ronda (las siguientes no lo repiten: no cuenta doble).
    */
@@ -678,6 +734,23 @@ const OrderItemSchema = new Schema<IOrderItem>({
             enum: ['courtesy', 'complaint', 'regular', 'staff', 'promotion', 'agreement', 'incident', 'other'],
             required: true,
           },
+          note: { type: String, default: null, maxlength: 140 },
+          by: { type: String, required: true },
+          approvedBy: { type: String, default: null },
+          at: { type: Date, required: true },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+    posPriceAdjust: {
+      type: new Schema(
+        {
+          amountCents: { type: Number, required: true, min: 1 },
+          unitCents: { type: Number, default: null, min: 1 },
+          scope: { type: String, enum: ['item', 'order'], required: true },
+          reason: { type: String, enum: ['external_app', 'price_update', 'other'], required: true },
+          channel: { type: String, default: null, maxlength: 40 },
           note: { type: String, default: null, maxlength: 140 },
           by: { type: String, required: true },
           approvedBy: { type: String, default: null },
@@ -1097,6 +1170,62 @@ const OrderSchema = new Schema(
             by: { type: String, required: true },
             byRole: { type: String, required: true },
             approvedBy: { type: String, default: null },
+          },
+          { _id: false }
+        ),
+      ],
+      default: undefined,
+    },
+    // Acotado (pocas devoluciones por venta); se lee siempre con la orden.
+    posRefunds: {
+      type: [
+        new Schema<IOrderRefund>(
+          {
+            refundId: { type: String, required: true },
+            at: { type: Date, required: true },
+            by: { type: String, required: true },
+            byRole: { type: String, required: true },
+            approvedBy: { type: String, required: true },
+            viaPin: { type: Boolean, required: true },
+            reason: { type: String, enum: ['load_error', 'customer_left', 'complaint', 'other'], required: true },
+            note: { type: String, default: null, maxlength: 200 },
+            amount: { type: Number, required: true, min: 1 },
+            lines: {
+              type: [
+                new Schema(
+                  {
+                    lineId: { type: String, required: true },
+                    menuItemId: { type: String, default: null },
+                    name: { type: String, required: true },
+                    quantity: { type: Number, required: true, min: 1 },
+                    amount: { type: Number, required: true, min: 0 },
+                  },
+                  { _id: false }
+                ),
+              ],
+              required: true,
+            },
+            parts: {
+              type: [
+                new Schema(
+                  {
+                    partPosId: { type: String, required: true },
+                    method: { type: String, required: true },
+                    amount: { type: Number, required: true, min: 1 },
+                  },
+                  { _id: false }
+                ),
+              ],
+              required: true,
+            },
+            registerPosId: { type: String, required: true },
+            creditNote: {
+              type: new Schema(
+                { kind: { type: String, enum: ['electronic', 'controller'], required: true }, id: { type: String, required: true } },
+                { _id: false }
+              ),
+              default: null,
+            },
           },
           { _id: false }
         ),

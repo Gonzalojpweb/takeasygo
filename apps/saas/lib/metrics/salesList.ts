@@ -29,6 +29,8 @@ export interface SaleRow {
   platform: string | null
   guests: number | null
   items: {
+    /** id de la línea (Order.items._id): para devolver platos desde el POS. */
+    lineId: string | null
     name: string
     quantity: number
     total: number
@@ -36,8 +38,15 @@ export interface SaleRow {
     notes: string | null
     course: string | null
     discount: { kind: string; value: number; amount: number } | null
+    /** Precio cambiado al cobrar (29/11/2026, app externa): centavos sumados a la carta. */
+    priceAdjust: { amount: number; reason: string; channel: string | null } | null
+    /** Combo: componentes (van en cero, se devuelven con el combo). */
+    comboComponent: boolean
+    comboInstanceId: string | null
   }[]
   payments: { method: string; amount: number; reference: string | null }[]
+  /** Devoluciones parciales (29/11/2026). `total` ya está neto de ellas. */
+  refunds: { id: string; at: Date; reason: string; note: string | null; amount: number; lines: { name: string; quantity: number; amount: number }[]; parts: { method: string; amount: number }[]; creditNote: string | null }[]
   paymentMethod: string | null
   discounts: number
   total: number
@@ -102,6 +111,7 @@ export type RawOrder = {
   posPayments?: { method: string; amount: number; reference?: string | null }[] | null
   voided?: { at: Date; reason: string } | null
   items?: {
+    _id?: unknown
     name: string
     quantity: number
     subtotal: number
@@ -109,8 +119,17 @@ export type RawOrder = {
     course?: string | null
     customizations?: { selectedOptions?: { name: string }[] }[]
     posDiscount?: { kind: string; value: number; amountCents: number } | null
+    posPriceAdjust?: { amountCents: number; reason: string; channel?: string | null } | null
+    comboComponent?: boolean | null
+    comboInstanceId?: string | null
   }[]
+  posRefunds?: { refundId: string; at: Date; reason: string; note?: string | null; amount: number; lines: { name: string; quantity: number; amount: number }[]; parts: { method: string; amount: number }[]; creditNote?: { kind: string } | null }[] | null
 }
+
+/** Campos de la orden que lee toSaleRow (listado, vista filtrada y export). */
+export const SALE_ROW_FIELDS =
+  'posId orderNumber source posTableId channel orderMode guests createdAt total discountAmount payment.method posPayments voided posRefunds ' +
+  'items._id items.name items.quantity items.subtotal items.notes items.course items.customizations items.posDiscount items.posPriceAdjust items.comboComponent items.comboInstanceId'
 
 export async function listSales(
   tenantId: string,
@@ -152,7 +171,7 @@ export async function listSales(
       .sort({ createdAt: -1 })
       .skip(page * pageSize)
       .limit(pageSize)
-      .select('posId orderNumber source posTableId channel orderMode guests createdAt total discountAmount payment.method posPayments voided items.name items.quantity items.subtotal items.notes items.course items.customizations items.posDiscount')
+      .select(SALE_ROW_FIELDS)
       .lean<RawOrder[]>(),
   ])
 
@@ -161,10 +180,36 @@ export async function listSales(
   return { range, total, page, pageSize, rows }
 }
 
+/**
+ * Fila sin montos (el cajero no ve la recaudación). Una sola función para el
+ * listado y la vista filtrada: un campo de plata nuevo se oculta acá.
+ */
+export function redactSaleRow<R extends SaleRow>(r: R): unknown {
+  return {
+    ...r,
+    total: null,
+    discounts: null,
+    items: r.items.map((i) => ({
+      ...i,
+      total: null,
+      discount: i.discount ? { ...i.discount, amount: null } : null,
+      priceAdjust: i.priceAdjust ? { ...i.priceAdjust, amount: null } : null,
+    })),
+    payments: r.payments.map((x) => ({ ...x, amount: null })),
+    refunds: r.refunds.map((x) => ({
+      ...x,
+      amount: null,
+      lines: x.lines.map((l) => ({ ...l, amount: null })),
+      parts: x.parts.map((p) => ({ ...p, amount: null })),
+    })),
+  }
+}
+
 /** Fila del listado de ventas (la usan el listado, la vista filtrada y el export). */
 export function toSaleRow(o: RawOrder, tableById: Map<string, { number: number; section?: string | null }>): SaleRow {
   const table = o.posTableId ? tableById.get(o.posTableId) : undefined
   const items = (o.items ?? []).map((i) => ({
+    lineId: i._id ? String(i._id) : null,
     name: i.name,
     quantity: i.quantity,
     total: i.subtotal,
@@ -174,6 +219,11 @@ export function toSaleRow(o: RawOrder, tableById: Map<string, { number: number; 
     discount: i.posDiscount && i.posDiscount.amountCents > 0
       ? { kind: i.posDiscount.kind, value: i.posDiscount.value, amount: i.posDiscount.amountCents }
       : null,
+    priceAdjust: i.posPriceAdjust && i.posPriceAdjust.amountCents > 0
+      ? { amount: i.posPriceAdjust.amountCents, reason: i.posPriceAdjust.reason, channel: i.posPriceAdjust.channel ?? null }
+      : null,
+    comboComponent: Boolean(i.comboComponent),
+    comboInstanceId: i.comboInstanceId ?? null,
   }))
   return {
     id: String(o._id),
@@ -191,6 +241,16 @@ export function toSaleRow(o: RawOrder, tableById: Map<string, { number: number; 
     discounts: (o.discountAmount ?? 0) + items.reduce((s, i) => s + (i.discount?.amount ?? 0), 0),
     total: o.total,
     voided: o.voided ? { at: o.voided.at, reason: o.voided.reason } : null,
+    refunds: (o.posRefunds ?? []).map((r) => ({
+      id: r.refundId,
+      at: r.at,
+      reason: r.reason,
+      note: r.note ?? null,
+      amount: r.amount,
+      lines: r.lines.map((l) => ({ name: l.name, quantity: l.quantity, amount: l.amount })),
+      parts: r.parts.map((p) => ({ method: p.method, amount: p.amount })),
+      creditNote: r.creditNote?.kind ?? null,
+    })),
     chargedInPos: o.source === 'pos' && Boolean(o.posPayments?.length),
   }
 }
