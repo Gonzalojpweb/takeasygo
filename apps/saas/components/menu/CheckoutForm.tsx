@@ -229,14 +229,14 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
     withinRange: boolean
     error: string | null
     quoteToken?: string | null
-    cashAllowed?: boolean
+    allowedMethods?: string[] | null
   }>({ loading: false, cost: 0, distance: 0, withinRange: false, error: null })
   const [deliveryConfirmed, setDeliveryConfirmed] = useState(false)
 
   // Reset delivery quote when address changes
   useEffect(() => {
     if (deliveryQuote.cost > 0 || deliveryQuote.error) {
-      setDeliveryQuote({ loading: false, cost: 0, quoteToken: null, cashAllowed: true, distance: 0, withinRange: false, error: null })
+      setDeliveryQuote({ loading: false, cost: 0, quoteToken: null, allowedMethods: null, distance: 0, withinRange: false, error: null })
       setDeliveryConfirmed(false)
     }
   }, [deliveryAddress])
@@ -268,7 +268,7 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
         ), { duration: Infinity, className: 'dark:bg-zinc-900 dark:text-white bg-white text-zinc-900 border border-zinc-200 dark:border-zinc-700' })
         return
       }
-      setDeliveryQuote({ loading: false, cost: data.cost, quoteToken: data.quoteToken ?? null, cashAllowed: data.cashAllowed !== false, distance: data.distance, withinRange: true, error: null })
+      setDeliveryQuote({ loading: false, cost: data.cost, quoteToken: data.quoteToken ?? null, allowedMethods: Array.isArray(data.allowedMethods) ? data.allowedMethods : null, distance: data.distance, withinRange: true, error: null })
       setDeliveryConfirmed(true)
       toast.success('Costo de envío calculado')
     } catch {
@@ -821,7 +821,7 @@ async function handleSubmit(e: React.FormEvent) {
           loading: false,
           cost: data.deliveryQuote.cost,
           quoteToken: data.deliveryQuote.quoteToken ?? null,
-          cashAllowed: data.deliveryQuote.cashAllowed !== false,
+          allowedMethods: Array.isArray(data.deliveryQuote.allowedMethods) ? data.deliveryQuote.allowedMethods : null,
           distance: data.deliveryQuote.distance,
           withinRange: true,
           error: null,
@@ -1725,7 +1725,7 @@ async function handleSubmit(e: React.FormEvent) {
                   <p className="text-[10px] text-zinc-500">Tarjeta, efectivo, transferencia</p>
                 </div>
               </button>
-              {transferEnabled && (
+              {transferEnabled && (!deliveryMode || !deliveryQuote.allowedMethods || deliveryQuote.allowedMethods.includes('transfer')) && (
                 <button
                   type="button"
                   onClick={() => setSelectedPaymentMethod('transfer')}
@@ -1738,7 +1738,7 @@ async function handleSubmit(e: React.FormEvent) {
                   </div>
                 </button>
               )}
-              {kriptonEnabled && (
+              {kriptonEnabled && (!deliveryMode || !deliveryQuote.allowedMethods || deliveryQuote.allowedMethods.includes('kripton')) && (
                 <button
                   type="button"
                   onClick={() => setSelectedPaymentMethod('kripton')}

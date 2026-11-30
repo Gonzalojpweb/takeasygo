@@ -49,6 +49,9 @@ function CheckoutLayoutInner() {
   const { state, dispatch, steps, effectiveTime, delayEnabled, extraMinutes, delayMessage, rewardLines, rewardStoreItems, rewardPointsTotal, maxRewardsPerOrder, toggleReward, subtotal, discountAmount, deliveryCost, baseTotal, total, activeSurchargePercent, missingPoints, canUseSos, effectiveAdvanceLimit, tenantName, transferData, hiddenRewardClaims } = useCheckout()
   const { currentStep, activeOrderNumber, tenantSlug, deliveryMode, mode, loyaltyMember, loyaltyConfig, joinClub, walletEnabled, storeItems, rewardItemLoading, pointsLookupLoading, kriptonEnabled, transferEnabled, cashEnabled, selectedPaymentMethod, scheduleOrder, activeQrPromo, estimatedTimeInfo, deliveryQuote } = state
 
+  // Envío tercerizado: solo los medios de pago que acepta (lib/rapiboy/payment-methods).
+  const methodOk = (m: string) => !deliveryMode || !deliveryQuote?.allowedMethods || deliveryQuote.allowedMethods.includes(m)
+
   const [legalModal, setLegalModal] = useState<'terminos' | 'privacidad' | null>(null)
   const [storedName, setStoredName] = useState<string | null>(null)
 
@@ -176,9 +179,10 @@ function CheckoutLayoutInner() {
           deliveryMode={deliveryMode}
           tenantName={tenantName}
           selectedPaymentMethod={selectedPaymentMethod}
-          kriptonEnabled={kriptonEnabled}
-          transferEnabled={transferEnabled}
-          cashEnabled={cashEnabled && !(deliveryMode && deliveryQuote?.cashAllowed === false)}
+          kriptonEnabled={kriptonEnabled && methodOk('kripton')}
+          transferEnabled={transferEnabled && methodOk('transfer')}
+          cashEnabled={cashEnabled && methodOk('cash')}
+          methodsMessage={deliveryMode ? deliveryQuote?.methodsMessage ?? null : null}
           subtotal={subtotal}
           discountAmount={discountAmount}
           activeQrPromo={activeQrPromo}
@@ -506,6 +510,8 @@ function PaymentConfirmation(props: {
   kriptonEnabled: boolean
   transferEnabled: boolean
   cashEnabled: boolean
+  /** Aviso cuando el envío restringe los medios de pago. */
+  methodsMessage?: string | null
   subtotal: number
   discountAmount: number
   activeQrPromo: any
@@ -520,7 +526,7 @@ function PaymentConfirmation(props: {
 }) {
   const {
     mode, deliveryMode, tenantName,
-    selectedPaymentMethod, kriptonEnabled, transferEnabled, cashEnabled,
+    selectedPaymentMethod, kriptonEnabled, transferEnabled, cashEnabled, methodsMessage,
     subtotal, discountAmount, activeQrPromo, rewardStoreItems,
     deliveryQuote, deliveryCost, baseTotal, total,
     activeSurchargePercent, transferData,
@@ -539,6 +545,9 @@ function PaymentConfirmation(props: {
       {/* Payment method display */}
       <div className="rounded-2xl border-2 border-zinc-200 p-4">
         <p className="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-3">Método de pago</p>
+        {methodsMessage && (
+          <p className="text-xs text-zinc-500 mb-3">{methodsMessage}</p>
+        )}
         {kriptonEnabled || transferEnabled || cashEnabled ? (
           <div className="grid grid-cols-2 gap-3">
             <button

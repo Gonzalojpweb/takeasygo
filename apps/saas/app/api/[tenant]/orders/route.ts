@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { isMethodAllowedForRapiboy, rapiboyAllowedMethods, rapiboyMethodsMessage } from '@/lib/rapiboy/payment-methods'
 import { stripForCustomer, stripRapiboyPrivate } from '@/lib/rapiboy/visibility'
 import { channelPrice } from '@takeasygo/business/browser'
 import { SAAS_ORDERS_ONLY } from '@/lib/order-visibility'
@@ -2114,6 +2115,9 @@ export async function POST(
             buffer: deliveryResult.rapiboyBuffer ?? 0,
           })
         }
+        const changedLoc = deliveryResult.provider === 'rapiboy'
+          ? await Location.findById(body.locationId).select('rapiboyConfig.allowTransfer').lean() as any
+          : null
         return NextResponse.json({
           errorCode: 'DELIVERY_PRICE_CHANGED',
           error: 'El costo de envío se actualizó. Revisá el nuevo total y confirmá de nuevo.',
@@ -2121,7 +2125,7 @@ export async function POST(
             cost: deliveryResult.cost,
             distance: deliveryResult.distance,
             quoteToken: newQuoteToken ?? null,
-            cashAllowed: deliveryResult.provider !== 'rapiboy',
+            allowedMethods: changedLoc ? rapiboyAllowedMethods(changedLoc.rapiboyConfig) : null,
           },
         }, { status: 422 })
       }
@@ -2136,13 +2140,17 @@ export async function POST(
         coordinates: deliveryResult.coordinates,
       }
 
-      // ── Rapiboy no acepta efectivo (decisión del dueño 30/11/2026): el
-      // repartidor no puede volver al local a entregar la plata.
-      if (deliveryResult.provider === 'rapiboy' && paymentMethod === 'cash') {
-        return NextResponse.json({
-          errorCode: 'CASH_NOT_ALLOWED_FOR_DELIVERY',
-          error: 'Para esta dirección el envío no se puede pagar en efectivo. Elegí otro medio de pago.',
-        }, { status: 400 })
+      // ── Medios de pago con Rapiboy (30/11/2026): Mercado Pago siempre;
+      // transferencia solo si el superadmin la habilitó; nunca efectivo.
+      if (deliveryResult.provider === 'rapiboy') {
+        const locMethods = await Location.findById(body.locationId).select('rapiboyConfig.allowTransfer').lean() as any
+        if (!isMethodAllowedForRapiboy(paymentMethod, locMethods?.rapiboyConfig)) {
+          return NextResponse.json({
+            errorCode: 'PAYMENT_METHOD_NOT_ALLOWED_FOR_DELIVERY',
+            error: rapiboyMethodsMessage(locMethods?.rapiboyConfig),
+            allowedMethods: rapiboyAllowedMethods(locMethods?.rapiboyConfig),
+          }, { status: 400 })
+        }
       }
 
       // ── Rapiboy (30/11/2026): el envío ya trae margen + colchón y es el

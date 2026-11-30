@@ -1,4 +1,5 @@
 import { connectDB } from '@/lib/mongoose'
+import { isMethodAllowedForRapiboy, rapiboyAllowedMethods, rapiboyMethodsMessage } from '@/lib/rapiboy/payment-methods'
 import Tenant from '@/models/Tenant'
 import Location from '@/models/Location'
 import { NextRequest, NextResponse } from 'next/server'
@@ -108,9 +109,9 @@ export async function POST(
         cost: result.cost,
         maxRangeKm: result.maxRangeKm,
         quoteToken,
-        // 30/11/2026: los envíos tercerizados no aceptan efectivo (el
-        // repartidor no puede volver al local con la plata).
-        cashAllowed: false,
+        // 30/11/2026: medios de pago que acepta este envío (lib/rapiboy/payment-methods).
+        allowedMethods: rapiboyAllowedMethods(location.rapiboyConfig),
+        methodsMessage: rapiboyMethodsMessage(location.rapiboyConfig),
       })
     }
 

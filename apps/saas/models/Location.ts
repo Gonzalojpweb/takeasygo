@@ -96,6 +96,12 @@ export interface ILocation extends Document {
     webhookSecret: string
     /** Porcentaje de colchón para pagos por transferencia (ej: 1.5 = 1.5%). Default 1.5. @storedAs percent */
     transferBufferPercentage: number
+    /**
+     * 30/11/2026: el superadmin habilita la transferencia para envíos Rapiboy
+     * cuando el comercio tiene buena referencia de pagos. Apagado = solo
+     * Mercado Pago. El efectivo nunca va con Rapiboy.
+     */
+    allowTransfer?: boolean
   }
   reservationConfig: {
     enabled: boolean
@@ -510,8 +516,9 @@ settings: {
         codigoPlataforma: { type: String, default: '' },
         webhookSecret:    { type: String, default: '' },
         transferBufferPercentage: { type: Number, default: 1.5 },
+        allowTransfer:    { type: Boolean, default: false },
       },
-      default: { enabled: false, apiToken: '', environment: 'uat', margen: 0, codigoPlataforma: '', webhookSecret: '', transferBufferPercentage: 1.5 },
+      default: { enabled: false, apiToken: '', environment: 'uat', margen: 0, codigoPlataforma: '', webhookSecret: '', transferBufferPercentage: 1.5, allowTransfer: false },
     },
   },
   {

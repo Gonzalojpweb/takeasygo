@@ -1,4 +1,6 @@
 import { safeEqual } from '@/lib/safe-equal'
+import Location from '@/models/Location'
+import { isMethodAllowedForRapiboy, rapiboyAllowedMethods, rapiboyMethodsMessage } from '@/lib/rapiboy/payment-methods'
 import Order from '@/models/Order'
 import Tenant from '@/models/Tenant'
 import { safeDecrypt } from '@/lib/crypto'
@@ -148,12 +150,13 @@ export async function POST(
     // ── Repricing desde baseTotal (pre-recargo), nunca desde el total actual ─
     // Se usa neutralBaseTotal si el método anterior era cash, para que el
     // nuevo precio no incorpore descuentos del método anterior.
-    // Envío tercerizado (Rapiboy): sin efectivo (decisión del dueño 30/11/2026).
-    if (method === 'cash' && order.orderMode === 'delivery' && order.deliveryProvider?.type === 'rapiboy') {
-      return NextResponse.json(
-        { error: 'Para esta dirección el envío no se puede pagar en efectivo. Elegí otro medio de pago.' },
-        { status: 400 }
-      )
+    // Envío tercerizado (Rapiboy): Mercado Pago siempre, transferencia solo si
+    // el superadmin la habilitó, nunca efectivo (30/11/2026).
+    if (order.orderMode === 'delivery' && order.deliveryProvider?.type === 'rapiboy') {
+      const locMethods = await Location.findById(order.locationId).select('rapiboyConfig.allowTransfer').lean() as any
+      if (!isMethodAllowedForRapiboy(method, locMethods?.rapiboyConfig)) {
+        return NextResponse.json({ error: rapiboyMethodsMessage(locMethods?.rapiboyConfig) }, { status: 400 })
+      }
     }
     const rapiboyR = order.deliveryProvider?.rapiboy as { checkoutCost?: number; quotedCost?: number; transferBuffer?: number } | undefined
     const pricing = calculateFinalTotal(
