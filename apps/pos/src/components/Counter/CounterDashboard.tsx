@@ -113,8 +113,8 @@ interface ViewDef {
 const COUNTER_VIEWS: ViewDef[] = [
   { id: "salon", label: "Salón", icon: UtensilsCrossed },
   { id: "mostrador", label: "Mostrador", icon: Store },
-  { id: "entrantes", label: "Pedidos App", icon: Smartphone },
-  { id: "delivery", label: "Delivery externo", icon: Bike },
+  { id: "entrantes", label: "Internos", icon: Smartphone },
+  { id: "delivery", label: "Externos", icon: Bike },
   { id: "reservaciones", label: "Reservaciones", icon: Calendar },
 ]
 
