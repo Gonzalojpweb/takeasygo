@@ -25,13 +25,18 @@ export function centsToPesosInput(cents: number): string {
   return (cents / 100).toFixed(2).replace(".", ",")
 }
 
+// 29/11/2026 (rendimiento): un solo formateador. Crear un Intl.NumberFormat
+// por precio era lo más caro del POS: la carta muestra cientos de precios en
+// cada render y en una tablet económica cada toque tardaba segundos.
+const CURRENCY_FORMAT = new Intl.NumberFormat("es-AR", {
+  style: "currency",
+  currency: "ARS",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
 export function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("es-AR", {
-    style: "currency",
-    currency: "ARS",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(toPesos(amount))
+  return CURRENCY_FORMAT.format(toPesos(amount))
 }
 
 export function timeAgo(date: Date): string {
@@ -43,11 +48,10 @@ export function timeAgo(date: Date): string {
   return `${Math.floor(seconds / 86400)}d`
 }
 
+const TIME_FORMAT = new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit" })
+
 export function formatTime(date: Date): string {
-  return new Intl.DateTimeFormat("es-AR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date)
+  return TIME_FORMAT.format(date)
 }
 
 export function formatOrderStatus(status: string): string {

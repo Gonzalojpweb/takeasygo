@@ -102,7 +102,7 @@ export function GuestsDialog({ tableNumber, capacity, initial, busy, onConfirm, 
             )}
           </div>
 
-          <button type="button" className="btn btn-ghost" style={{ minHeight: 44, width: "100%" }} onClick={onCancel} disabled={busy}>
+          <button type="button" className="btn btn-secondary" style={{ minHeight: 44, width: "100%" }} onClick={onCancel} disabled={busy}>
             Cancelar <kbd className="kbd">Esc</kbd>
           </button>
         </div>

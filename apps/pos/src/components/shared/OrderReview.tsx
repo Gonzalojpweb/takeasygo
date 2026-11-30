@@ -107,6 +107,8 @@ export function OrderReview({ title, subtitle, items, cartTotal, sentTotal, busy
                 )}
               </div>
               <span className="review-price">{formatCurrency(item.total)}</span>
+              {(lineDiscount || lineAdjust) && (
+              <span className="review-line-actions">
               {lineDiscount && item.total > 0 && (
                 <button
                   type="button"
@@ -130,6 +132,8 @@ export function OrderReview({ title, subtitle, items, cartTotal, sentTotal, busy
                 >
                   <Tags size={16} aria-hidden />
                 </button>
+              )}
+              </span>
               )}
             </li>
           ))}

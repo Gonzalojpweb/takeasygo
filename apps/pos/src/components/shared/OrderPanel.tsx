@@ -60,7 +60,12 @@ function NoteEditor({ initial, initialCourse, onSave, onCancel }: {
   const [value, setValue] = useState(initial)
   const [course, setCourse] = useState<ItemCourse | undefined>(initialCourse)
   const inputRef = useRef<HTMLInputElement>(null)
-  useEffect(() => { inputRef.current?.focus() }, [])
+  // 29/11/2026: en una hoja o panel angosto el editor puede abrir fuera de la
+  // vista; se trae entero (campo, atajos y Guardar) antes de escribir.
+  useEffect(() => {
+    inputRef.current?.focus({ preventScroll: true })
+    inputRef.current?.closest(".note-editor")?.scrollIntoView({ block: "nearest" })
+  }, [])
 
   const toggleQuick = (q: string) => {
     const parts = value.split(",").map((p) => p.trim()).filter(Boolean)
@@ -103,8 +108,8 @@ function NoteEditor({ initial, initialCourse, onSave, onCancel }: {
         })}
       </div>
       <div className="note-editor-actions">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>Cancelar</button>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => onSave(value.trim(), course)}>Guardar</button>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancelar</button>
+        <button type="button" className="btn btn-primary" onClick={() => onSave(value.trim(), course)}>Guardar nota</button>
       </div>
     </div>
   )
@@ -170,7 +175,7 @@ export function OrderPanel({
               <div key={group.course ?? "none"} className="order-course-group">
                 {hasCourses(items) && <CourseGroupHeader course={group.course} held={group.course ? heldCourses.includes(group.course) : false} />}
                 {group.entries.map(({ item, idx }) => (
-              <div key={`${item.productId}-${idx}`} data-idx={idx} className={`order-item-card${item.comboComponent ? " is-combo-unit" : ""}${flash?.idx === idx ? " is-added" : ""}`}>
+              <div key={`${item.productId}-${idx}`} data-idx={idx} className={`order-item-card${item.comboComponent ? " is-combo-unit" : ""}${flash?.idx === idx ? " is-added" : ""}${editing === idx ? " is-editing" : ""}`}>
                 <div className="order-item-main">
                   <div className="order-item-top">
                     <span className="order-item-name">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { UserRound, Users, Plus, KeyRound } from "lucide-react"
 import { useAuth } from "../../hooks/useAuth"
 import { useLayout } from "../layout/LayoutContext"
+import { BackButton } from "../shared/BackButton"
 import {
   changeMyPin,
   createMember,
@@ -167,7 +168,7 @@ export function UserDashboard({ role }: { role?: string }) {
       setActionBar(selected.canManage ? {
         center: (
           <>
-            <button className="btn btn-ghost" disabled={busy} onClick={() => setSelectedId(null)}>Volver</button>
+            <BackButton disabled={busy} onClick={() => setSelectedId(null)} />
             <button className="btn btn-ghost" disabled={busy} onClick={() => run(async () => {
               if (!tenantId) return
               await updateMember(tenantId, selected.id, { isActive: !selected.isActive })
@@ -184,7 +185,7 @@ export function UserDashboard({ role }: { role?: string }) {
             await loadTeam()
           }, "No se pudo generar el PIN")}><KeyRound size={16} aria-hidden /> PIN nuevo</button>
         ) : undefined,
-      } : { center: <button className="btn btn-ghost" onClick={() => setSelectedId(null)}>Volver</button> })
+      } : { center: <BackButton onClick={() => setSelectedId(null)} /> })
       return
     }
     if (tab === "perfil" && changingPin) {

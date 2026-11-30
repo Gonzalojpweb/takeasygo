@@ -12,6 +12,7 @@ import {
   type CheckoutPart,
 } from "@takeasygo/business/browser"
 import { PaymentMethodGrid } from "./PaymentMethodGrid"
+import { BackButton } from "./BackButton"
 import { formatCurrency, parsePesosInput, centsToPesosInput } from "../../utils/format"
 import { formatPaymentMethod, isExternalPaymentMethod } from "../../services/payment"
 import { invoiceUnavailableNotice, isInvoiceChoiceValid, type FiscalConfig, type InvoiceChoice } from "../../services/fiscal"
@@ -62,6 +63,8 @@ interface CheckoutPanelProps {
    * `appliedCents` > 0 ⇒ se muestra lo que suma; `onEdit` abre el diálogo.
    */
   priceAdjust?: { appliedCents: number; label?: string; onEdit: () => void }
+  /** 29/11/2026: volver (el Context Panel no se muestra en el cobro). */
+  onBack?: { label: string; onClick: () => void }
   /** «Dividir cuenta» desde la mesa: abre directo en «Por platos». */
   startSplit?: boolean
   /** Propina (piloto 06/11). Default: visible. */
@@ -104,7 +107,7 @@ export function isClubPhoneValid(phone: string): boolean {
   return digits.length === 0 || (digits.length >= 8 && digits.length <= 15)
 }
 
-export function CheckoutPanel({ total, busy = false, onConfirm, sendToKitchen, clubPhone, invoice, splitLines, guests, discount, priceAdjust, startSplit = false, tips = true }: CheckoutPanelProps) {
+export function CheckoutPanel({ total, busy = false, onConfirm, sendToKitchen, clubPhone, invoice, splitLines, guests, discount, priceAdjust, onBack, startSplit = false, tips = true }: CheckoutPanelProps) {
   const [parts, setParts] = useState<CheckoutPart[]>([])
   const [amountText, setAmountText] = useState<Record<string, string>>({})
   const [received, setReceived] = useState("")
@@ -525,6 +528,8 @@ export function CheckoutPanel({ total, busy = false, onConfirm, sendToKitchen, c
         {hasExternal && (
           <span className="checkout-foot-hint">Confirmá solo cuando el terminal / la transferencia esté aprobada.</span>
         )}
+        <div className="checkout-foot-actions">
+        {onBack && <BackButton label={onBack.label} onClick={onBack.onClick} disabled={busy} className="checkout-back" />}
         <button
           type="button"
           className="btn btn-primary btn-lg checkout-confirm"
@@ -535,6 +540,7 @@ export function CheckoutPanel({ total, busy = false, onConfirm, sendToKitchen, c
             ? "Registrando cobro…"
             : `Confirmar cobro ${formatCurrency(total)}${tip ? ` + propina ${formatCurrency(tip.amount)}` : ""}`}
         </button>
+        </div>
       </footer>
     </div>
   )

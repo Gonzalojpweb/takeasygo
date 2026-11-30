@@ -24,6 +24,7 @@ import {
   type SalesView,
 } from "../../services/reports"
 import { closeKeyboardOnEnter } from "../../utils/touch"
+import { BackButton } from "../shared/BackButton"
 
 // ============================================================================
 // Contexto Ventas — flujo completo del local (2026-10-25)
@@ -422,9 +423,9 @@ export function SalesDashboard() {
     const canVoid = selected.chargedInPos && !selected.voided && Boolean(selected.posId)
     setActionBar({
       center: (
-        <button className="btn btn-ghost" onClick={() => (voiding ? setVoiding(false) : setSelectedId(null))}>
-          {voiding ? "Cancelar" : "← Volver al resumen"}
-        </button>
+        voiding
+          ? <button className="btn btn-secondary" onClick={() => setVoiding(false)}>Cancelar</button>
+          : <BackButton label="Resumen" onClick={() => setSelectedId(null)} />
       ),
       right: canVoid ? (
         voiding ? (

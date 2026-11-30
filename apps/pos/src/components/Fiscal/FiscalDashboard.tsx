@@ -39,6 +39,7 @@ import {
 } from "../../services/fiscal"
 import { FiscalHelpButton, FiscalHelpCenter } from "./FiscalHelpCenter"
 import { InvoicePicker } from "../shared/InvoicePicker"
+import { BackButton } from "../shared/BackButton"
 
 // ============================================================================
 // Contexto Facturación — factura electrónica en el POS (Fase L, 2026-10)
@@ -269,7 +270,7 @@ export function FiscalDashboard() {
           </div>
         ),
       })
-      setActionBar({ center: <button className="btn btn-ghost" onClick={() => setSelectedUnbilledId(null)}>← Volver</button> })
+      setActionBar({ center: <BackButton onClick={() => setSelectedUnbilledId(null)} /> })
       return
     }
 
@@ -328,7 +329,7 @@ export function FiscalDashboard() {
           </div>
         ),
       })
-      setActionBar({ center: <button className="btn btn-ghost" onClick={() => setSelectedJobId(null)}>← Volver</button> })
+      setActionBar({ center: <BackButton onClick={() => setSelectedJobId(null)} /> })
       return
     }
 
@@ -520,7 +521,7 @@ export function FiscalDashboard() {
         </div>
       ),
     })
-    setActionBar({ center: <button className="btn btn-ghost" onClick={() => setSelectedId(null)}>← Volver</button> })
+    setActionBar({ center: <BackButton onClick={() => setSelectedId(null)} /> })
   }, [selected, data, config, month, busy, tenantId, run, setContextPanel, setActionBar, health, controller, confirmZ, reportActive, askReport, selectedJob, isPrinter, printerDocs, resolvedNumber, unbilled, selectedUnbilled, unbilledChoice])
 
   return (

@@ -149,7 +149,7 @@ export function PriceAdjustDialog({ target, mode, current, quantity = 1, hasAdju
                 Volver al precio de carta
               </button>
             )}
-            <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>Cancelar</button>
+            <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancelar</button>
             <button type="button" className="btn btn-primary" disabled={!valid || busy} onClick={confirm}>
               {busy ? "Aplicando…" : `Cobrar ${formatCurrency(before + extra)}`}
             </button>

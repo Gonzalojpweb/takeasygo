@@ -12,6 +12,7 @@ import {
 } from "../../services/customers-api"
 import { claimRedemption, lookupClubMember, type ClubLookup } from "../../services/club"
 import { closeKeyboardOnEnter } from "../../utils/touch"
+import { BackButton } from "../shared/BackButton"
 
 // ============================================================================
 // Contexto Clientes (Fase 4, 29/10/2026) — caja, encargado y admin
@@ -166,7 +167,7 @@ export function ClientsDashboard() {
           </dl>
         ),
       })
-      setActionBar({ center: <button className="btn btn-ghost" onClick={() => { setSelected(null); setOrders(null) }}>Volver</button> })
+      setActionBar({ center: <BackButton label="Clientes" onClick={() => { setSelected(null); setOrders(null) }} /> })
       return
     }
     setContextPanel({

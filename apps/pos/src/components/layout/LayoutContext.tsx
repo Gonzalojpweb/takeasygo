@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useRef, type ReactNode } from "react"
+import { createContext, useContext, useState, useCallback, useMemo, useRef, type ReactNode } from "react"
 
 interface ContextPanelContent {
   title: string
@@ -37,6 +37,12 @@ interface LayoutContextValue {
    */
   headerCenter: ReactNode | null
   setHeaderCenter: (content: ReactNode | null) => void
+  /**
+   * 29/11/2026: la escena no usa el Context Panel (Cobro, Revisión: todo está
+   * en el workspace). La columna derecha desaparece y el trabajo gana su ancho.
+   */
+  panelHidden: boolean
+  setPanelHidden: (hidden: boolean) => void
 }
 
 const LayoutContext = createContext<LayoutContextValue>({
@@ -50,6 +56,8 @@ const LayoutContext = createContext<LayoutContextValue>({
   setPanelOpen: () => {},
   headerCenter: null,
   setHeaderCenter: () => {},
+  panelHidden: false,
+  setPanelHidden: () => {},
 })
 
 export function LayoutProvider({ children }: { children: ReactNode }) {
@@ -58,6 +66,7 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [panelOpen, setPanelOpen] = useState(false)
   const [headerCenter, setHeaderCenter] = useState<ReactNode | null>(null)
+  const [panelHidden, setPanelHidden] = useState(false)
 
   const panelTitleRef = useRef<string | null>(null)
 
@@ -80,10 +89,15 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     setSidebarCollapsed((prev) => !prev)
   }, [])
 
+  // Valor memorizado: sin esto cada render del proveedor redibujaba a todos
+  // los que leen el layout aunque nada hubiera cambiado (rendimiento 29/11).
+  const value = useMemo(
+    () => ({ contextPanel, actionBar, setContextPanel, setActionBar, sidebarCollapsed, toggleSidebar, panelOpen, setPanelOpen, headerCenter, setHeaderCenter, panelHidden, setPanelHidden }),
+    [contextPanel, actionBar, setContextPanel, setActionBar, sidebarCollapsed, toggleSidebar, panelOpen, headerCenter, panelHidden]
+  )
+
   return (
-    <LayoutContext.Provider
-      value={{ contextPanel, actionBar, setContextPanel, setActionBar, sidebarCollapsed, toggleSidebar, panelOpen, setPanelOpen, headerCenter, setHeaderCenter }}
-    >
+    <LayoutContext.Provider value={value}>
       {children}
     </LayoutContext.Provider>
   )

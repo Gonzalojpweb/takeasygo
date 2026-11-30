@@ -93,6 +93,7 @@ import {
   type ControllerDocument,
 } from "../../services/fiscal"
 import { chargeOnPoint, isPointEnabled, PointChargeError } from "../../services/mp-point"
+import { BackButton } from "../shared/BackButton"
 
 type CounterView = "salon" | "mostrador" | "entrantes" | "delivery" | "reservaciones"
 type Scene = "salon" | "mesa" | "mover" | "productos" | "revision" | "cobro" | "cierre" | "setup" | "mostrador_rapido" | "mostrador_entregas" | "entrantes" | "delivery" | "reservaciones"
@@ -225,7 +226,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
     setTimeout(() => setToast(null), 5000)
   }, [])
 
-  const { setContextPanel, setActionBar, setHeaderCenter } = useLayout()
+  const { setContextPanel, setActionBar, setHeaderCenter, setPanelHidden } = useLayout()
   const popularIds = usePopularProducts(tenantId)
   // Configuración › Mostrador: con o sin las fotos del menú (la elige el admin).
   const { showProductImages } = useCounterConfig(tenantId)
@@ -822,6 +823,22 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
   })()
   useEscapeBack(escapeBack)
 
+  // 29/11/2026: en Cobro y Revisión todo vive en el workspace (total, platos,
+  // acciones). El Context Panel solo repetía el total y le quitaba 280–360 px
+  // al cobro: en una tablet de 1024 los medios de pago quedaban cortados.
+  const panelHiddenScene = scene === "cobro" || scene === "revision"
+  useEffect(() => {
+    setPanelHidden(panelHiddenScene)
+  }, [panelHiddenScene, setPanelHidden])
+  useEffect(() => () => setPanelHidden(false), [setPanelHidden])
+  const cobroBack = useMemo(
+    () => ({
+      label: cart.length > 0 ? "Volver al pedido" : view === "mostrador" ? "Volver a la venta" : "Volver a la mesa",
+      onClick: () => setScene(cart.length > 0 ? "revision" : view === "mostrador" ? "mostrador_rapido" : "mesa"),
+    }),
+    [cart.length, view]
+  )
+
   // Obs. UX 25/10: el header superior lleva solo las vistas (opciones del
   // sistema); sectores, estados y configurar van en el encabezado del
   // workspace del salón (SalonHeaderBar, arriba del mapa).
@@ -1130,6 +1147,14 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
     }
   }, [selectedTableId, reserveTable, freeTable, showToast])
 
+  const cartLengthRef = useRef(cart.length)
+  cartLengthRef.current = cart.length
+  // Props estables del selector de productos (memo): ver ProductSelector.
+  const promoPercentOf = useCallback(
+    (product: Product) => productPromoPercent(product, menuDiscounts, selectedTableId ? "dine-in" : "takeaway"),
+    [menuDiscounts, selectedTableId]
+  )
+  const handleSelectCombo = useCallback((combo: Product) => setBuildingCombo({ combo, scene }), [scene])
   const handleAddProduct = useCallback((product: Product, preset?: ProductConfigDraft) => {
     const hasModifiers = product.modifiers && product.modifiers.length > 0
     if (hasModifiers) {
@@ -1137,7 +1162,9 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
       setConfiguring({ product, index: null, scene, ...(preset ? { initial: preset } : {}) })
       return
     }
-    const isFirstItem = cart.length === 0
+    // Ref y no `cart.length` en las dependencias: así la función no cambia en
+    // cada plato y la carta (memo) no se redibuja entera (rendimiento 29/11).
+    const isFirstItem = cartLengthRef.current === 0
     setCart((prev) => {
       // Suma a la línea igual SIN opciones ni nota (una con nota es otro plato).
       // Mismo tiempo (piloto 06/11): una milanesa de entrada y otra de
@@ -1162,7 +1189,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
       return [...prev, item]
     })
     if (isFirstItem) maybeOccupyForLoading(selectedTableId)
-  }, [cart.length, selectedTableId, maybeOccupyForLoading, scene, activeCourse])
+  }, [selectedTableId, maybeOccupyForLoading, scene, activeCourse])
 
   // Fase B: las líneas del carrito se tocan por POSICIÓN (dos líneas del
   // mismo producto con distinta nota u opciones son independientes).
@@ -1757,9 +1784,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
             </div>
           ),
           center: (
-            <button className="btn btn-ghost" onClick={() => { setSelectedTableId(null); setScene("salon") }}>
-              ← Salón
-            </button>
+            <BackButton label="Salón" onClick={() => { setSelectedTableId(null); setScene("salon") }} />
           ),
           right: tableReservation ? (
             <button className="btn btn-primary btn-lg" disabled={resBusy} onClick={() => { void handleReservationAction(tableReservation, "seat") }}>
@@ -1794,9 +1819,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
         })
         setActionBar({
           center: (
-            <button className="btn btn-ghost" onClick={() => setScene("mostrador_rapido")}>
-              ← Volver a vender
-            </button>
+            <BackButton label="Volver a vender" onClick={() => setScene("mostrador_rapido")} />
           ),
         })
         break
@@ -1984,9 +2007,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
             </div>
           ),
           center: (
-            <button className="btn btn-ghost" onClick={() => setScene(cart.length > 0 ? "revision" : view === "mostrador" ? "mostrador_rapido" : "productos")} disabled={paying}>
-              ← Volver
-            </button>
+            <BackButton onClick={() => setScene(cart.length > 0 ? "revision" : view === "mostrador" ? "mostrador_rapido" : "productos")} disabled={paying} />
           ),
         })
         break
@@ -2110,6 +2131,14 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
     />
   ) : null
 
+  const hasCart = cart.length > 0
+  const selectorBack = useMemo(
+    () => ({
+      label: hasCart ? "Salón" : `Mesa ${selectedTable?.number ?? ""}`,
+      onClick: () => setScene(hasCart ? "salon" : "mesa"),
+    }),
+    [hasCart, selectedTable?.number]
+  )
   const sheet = comboSheet ?? (configuring && configuring.scene === scene ? (
     <ProductConfigSheet
       key={`${configuring.product.id}-${configuring.index ?? "new"}`}
@@ -2185,7 +2214,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
           {scene === "productos" && (
             <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
               <ProductSelector
-                promoPercentOf={(product) => productPromoPercent(product, menuDiscounts, selectedTableId ? "dine-in" : "takeaway")}
+                promoPercentOf={promoPercentOf}
                 showImages={showProductImages}
                 products={products}
                 categories={categories}
@@ -2193,15 +2222,12 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
                 onSelectCategory={setSelectedCategory}
                 onSelectProduct={handleAddProduct}
                 combos={combos}
-                onSelectCombo={(combo) => setBuildingCombo({ combo, scene })}
+                onSelectCombo={handleSelectCombo}
                 popularIds={popularIds}
                 onToggleAvailability={handleToggleAvailability}
                 onToggleOptionSoldOut={handleToggleOptionSoldOut}
                 overlay={sheet}
-                back={{
-                  label: cart.length > 0 ? "Salón" : `Mesa ${selectedTable?.number ?? ""}`,
-                  onClick: () => setScene(cart.length > 0 ? "salon" : "mesa"),
-                }}
+                back={selectorBack}
               />
             </div>
           )}
@@ -2240,6 +2266,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
                   invoice={{ config: fiscalConfig, value: invoiceChoice, onChange: setInvoiceChoice }}
                   splitLines={splitLines}
                   guests={selectedTable?.guests}
+                  onBack={cobroBack}
                 />
               </div>
             </div>
@@ -2303,7 +2330,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
           {scene === "mostrador_rapido" && (
             <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
               <ProductSelector
-                promoPercentOf={(product) => productPromoPercent(product, menuDiscounts, selectedTableId ? "dine-in" : "takeaway")}
+                promoPercentOf={promoPercentOf}
                 showImages={showProductImages}
                 products={products}
                 categories={categories}
@@ -2311,7 +2338,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
                 onSelectCategory={setSelectedCategory}
                 onSelectProduct={handleAddProduct}
                 combos={combos}
-                onSelectCombo={(combo) => setBuildingCombo({ combo, scene })}
+                onSelectCombo={handleSelectCombo}
                 popularIds={popularIds}
                 onToggleAvailability={handleToggleAvailability}
                 onToggleOptionSoldOut={handleToggleOptionSoldOut}
@@ -2386,6 +2413,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
                   clubPhone={{ value: clubPhone, onChange: setClubPhone }}
                   invoice={{ config: fiscalConfig, value: invoiceChoice, onChange: setInvoiceChoice }}
                   splitLines={mostradorAdjustCents > 0 ? undefined : splitLines}
+                  onBack={cobroBack}
                 />
               </div>
             </div>

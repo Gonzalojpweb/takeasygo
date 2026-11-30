@@ -210,7 +210,7 @@ export function DiscountDialog({ target, base, hasDiscount, busy, allowFinal = f
                 Quitar descuentos
               </button>
             )}
-            <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>Cancelar</button>
+            <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancelar</button>
             <button type="button" className="btn btn-primary" disabled={!valid || busy} onClick={confirm}>
               {busy ? "Aplicando…" : mode === "final" && finalCents !== null && off > 0 ? `Cobrar ${formatCurrency(finalCents)}` : `Descontar ${formatCurrency(off)}`}
             </button>
