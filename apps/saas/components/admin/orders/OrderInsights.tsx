@@ -41,7 +41,7 @@ export default function OrderInsights({ items }: BoardInsightsRenderProps<OrderI
       {/* Summary cards */}
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-xl bg-muted/50 p-3">
-          <p className="text-[10px] font-bold uppercase text-muted-foreground/60 mb-1">Total</p>
+          <p className="text-[10px] font-bold uppercase text-muted-foreground/60 mb-1">Jornada</p>
           <p className="text-xl font-black text-foreground tabular-nums">{totalOrders}</p>
         </div>
         <div className="rounded-xl bg-primary/5 p-3">

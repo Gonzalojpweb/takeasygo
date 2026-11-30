@@ -3,6 +3,7 @@
 import OptionChip from './OptionChip'
 import OptionPhotoCard from './OptionPhotoCard'
 import LargeOptionPicker from './LargeOptionPicker'
+import { OptionGridButton } from './OptionGridButton'
 import { isLargeGroup } from '@/lib/menu/sold-out-options'
 
 interface CustomizationOption {
@@ -55,7 +56,7 @@ export default function CustomizationGroupSection({
   const large = isLargeGroup(group)
   const hasPhotos = !large && group.options.some((opt) => opt.imageUrl || optionImageRegistry?.[opt.name])
   const useGridLayout = hasPhotos && group.options.length <= 6
-  const useHorizontalScroll = hasPhotos && group.options.length > 6
+  const useCompactGrid = hasPhotos && group.options.length > 6
   const max = group.type === 'single' ? 1 : group.type === 'fixed' ? (group.fixedCount ?? 1) : group.maxSelections
 
   return (
@@ -86,9 +87,6 @@ export default function CustomizationGroupSection({
           <span className="text-[10px] font-bold text-amber-600">
             (elegí {group.fixedCount ?? 1} {group.fixedCount === 1 ? 'opción' : 'opciones'})
           </span>
-        )}
-        {useHorizontalScroll && (
-          <span className="text-[10px] text-zinc-400 ml-auto">{group.options.length} opciones →</span>
         )}
       </div>
 
@@ -129,28 +127,24 @@ export default function CustomizationGroupSection({
         </div>
       )}
 
-      {/* Layout: horizontal scroll for photos 7+ */}
-      {useHorizontalScroll && (
-        <div
-          className="flex gap-3 overflow-x-auto pb-1 -mx-1 px-1"
-          style={{ WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' }}
-        >
-          {group.options.map((opt) => {
-            const img = opt.imageUrl || optionImageRegistry?.[opt.name]
-            return (
-              <OptionPhotoCard
-                key={opt.name}
-                name={opt.name}
-                extraPrice={opt.extraPrice}
-                imageUrl={img}
-                isSelected={selectedNames.includes(opt.name)}
-                primaryColor={primaryColor}
-                compact
-                soldOut={opt.soldOut}
-                onClick={() => onToggle(group.name, opt.name)}
-              />
-            )
-          })}
+      {/* Layout: 7+ opciones con fotos → grilla compacta de Marino (29/11/2026).
+          Antes era un carrusel horizontal: había que deslizar para ver los
+          extras y se perdían opciones (Keke & Larry). */}
+      {useCompactGrid && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {group.options.map((opt) => (
+            <OptionGridButton
+              key={opt._id ?? opt.name}
+              option={opt}
+              selected={selectedNames.includes(opt.name)}
+              full={max != null && group.type !== 'single' && selectedNames.length >= max}
+              withPhotos
+              photo={opt.imageUrl || optionImageRegistry?.[opt.name]}
+              primaryColor={primaryColor}
+              textColor={textColor}
+              onToggle={(name) => onToggle(group.name, name)}
+            />
+          ))}
         </div>
       )}
 

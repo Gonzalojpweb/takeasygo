@@ -22,18 +22,24 @@ export default async function MenuPage() {
 
   await connectDB()
 
-  const tenant = await Tenant.findOne({ slug: tenantSlug, isActive: true })
-    .lean<{ _id: Types.ObjectId; plan?: Plan; halfAndHalf?: { pricing?: HalfPricing } }>()
+  // 29/11/2026 (rendimiento): consultas independientes en paralelo (antes
+  // iban en fila: comercio → alcance → sesión → sedes → cartas).
+  // Alcance de sede del usuario (permisos frescos): un usuario de sede solo
+  // recibe datos de sus sedes.
+  const [tenant, pageScope, session] = await Promise.all([
+    Tenant.findOne({ slug: tenantSlug, isActive: true })
+      .select('_id plan halfAndHalf.pricing')
+      .lean<{ _id: Types.ObjectId; plan?: Plan; halfAndHalf?: { pricing?: HalfPricing } }>(),
+    getPageScope(),
+    getAdminSession(tenantSlug),
+  ])
   if (!tenant) notFound()
 
   const tenantId = tenant._id
-
-  // Alcance de sede del usuario (permisos frescos): un usuario de sede solo
-  // recibe datos de sus sedes.
-  const pageScope = await getPageScope()
-  const session = await getAdminSession(tenantSlug)
-  const locations = await Location.find({ tenantId, isActive: true, ...pageScope.sedeFilter }).lean<Array<{ _id: { toString(): string }; name: string; slug?: string }>>()
-  const menus = await Menu.find({ tenantId, isActive: true, ...pageScope.locationFilter }).lean()
+  const [locations, menus] = await Promise.all([
+    Location.find({ tenantId, isActive: true, ...pageScope.sedeFilter }).select('name slug colorIndex').lean<Array<{ _id: { toString(): string }; name: string; slug?: string }>>(),
+    Menu.find({ tenantId, isActive: true, ...pageScope.locationFilter }).lean(),
+  ])
 
   // Extract categories from all menus (merged, deduplicated by _id)
   const categoriesMap = new Map<string, any>()
