@@ -84,6 +84,7 @@ export default async function TenantLocationsPage({ params }: Props) {
       codigoPlataforma: loc.rapiboyConfig?.codigoPlataforma ?? '',
       webhookSecret: safeDecrypt(loc.rapiboyConfig?.webhookSecret),
       transferBufferPercentage: (loc.rapiboyConfig as any)?.transferBufferPercentage ?? 1.5,
+      allowTransfer: (loc.rapiboyConfig as any)?.allowTransfer === true,
     },
   }))
 

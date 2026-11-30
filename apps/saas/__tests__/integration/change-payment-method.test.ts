@@ -340,6 +340,33 @@ describe('change-payment-method → efectivo', () => {
    TRANSFERENCIA / MP — siguen esperando pago, con el total recalculado.
    ══════════════════════════════════════════════════════════════════════════ */
 describe('change-payment-method → transferencia / MP', () => {
+  it('envío Rapiboy: transferencia solo si el superadmin la habilitó en la sede (30/11/2026)', async () => {
+    const rapiboyOrder = () => makeStuckOrder({
+      orderMode: 'delivery',
+      deliveryCost: 709_093,
+      deliveryProvider: { type: 'rapiboy', rapiboy: { checkoutCost: 635_958, transferBuffer: 9_539 } },
+    })
+    // Apagado (por defecto): solo Mercado Pago.
+    const blocked = await rapiboyOrder()
+    const r1 = await changePaymentMethod(
+      postReq(blocked._id.toString(), { method: 'transfer' }, { 'x-tracking-token': TRACKING_TOKEN }),
+      params(blocked._id.toString())
+    )
+    expect(r1.status).toBe(400)
+    expect((await r1.json()).error).toContain('solo se puede pagar con Mercado Pago')
+    expect((await Order.findById(blocked._id))!.payment.method).toBe('mercadopago')
+
+    // Encendido por el superadmin: se puede pasar a transferencia.
+    await Location.updateOne({ _id: location._id }, { $set: { 'rapiboyConfig.allowTransfer': true } })
+    const allowed = await rapiboyOrder()
+    const r2 = await changePaymentMethod(
+      postReq(allowed._id.toString(), { method: 'transfer' }, { 'x-tracking-token': TRACKING_TOKEN }),
+      params(allowed._id.toString())
+    )
+    expect(r2.status).toBe(200)
+    expect((await Order.findById(allowed._id))!.payment.method).toBe('transfer')
+  })
+
   it('transferencia recalcula el total y sigue en awaiting_payment', async () => {
     const order = await makeStuckOrder()
     const res = await changePaymentMethod(

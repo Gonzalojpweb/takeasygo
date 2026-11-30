@@ -201,7 +201,7 @@ export default function CheckoutPaymentFooter() {
               loading: false,
               cost: data.deliveryQuote.cost,
               quoteToken: data.deliveryQuote.quoteToken ?? null,
-              cashAllowed: data.deliveryQuote.cashAllowed !== false,
+              allowedMethods: Array.isArray(data.deliveryQuote.allowedMethods) ? data.deliveryQuote.allowedMethods : null,
               distance: data.deliveryQuote.distance,
               withinRange: true,
               error: null,

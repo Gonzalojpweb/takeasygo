@@ -33,8 +33,10 @@ export interface DeliveryQuote {
   cost: number
   /** Cotización firmada: el pedido cobra exactamente este envío. */
   quoteToken?: string | null
-  /** false = este envío no se puede pagar en efectivo (envío tercerizado). */
-  cashAllowed?: boolean
+  /** Medios de pago que acepta este envío (envío tercerizado). null/ausente = todos. */
+  allowedMethods?: string[] | null
+  /** Aviso para el cliente cuando hay medios restringidos. */
+  methodsMessage?: string | null
   distance: number
   withinRange: boolean
   error: string | null
@@ -732,17 +734,18 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
   useEffect(() => {
     const s = stateRef.current
     if (s.deliveryQuote.cost > 0 || s.deliveryQuote.error) {
-      dispatch({ type: 'SET_DELIVERY_QUOTE', quote: { loading: false, cost: 0, quoteToken: null, cashAllowed: true, distance: 0, withinRange: false, error: null } })
+      dispatch({ type: 'SET_DELIVERY_QUOTE', quote: { loading: false, cost: 0, quoteToken: null, allowedMethods: null, methodsMessage: null, distance: 0, withinRange: false, error: null } })
       dispatch({ type: 'SET_DELIVERY_CONFIRMED', confirmed: false })
     }
   }, [state.deliveryAddress])
 
-  // Envío tercerizado sin efectivo: si ya estaba elegido, se deselecciona.
+  // Envío tercerizado con medios restringidos: si el elegido no va, se deselecciona.
   useEffect(() => {
-    if (state.deliveryMode && state.deliveryQuote.cashAllowed === false && state.selectedPaymentMethod === 'cash') {
+    const allowed = state.deliveryQuote.allowedMethods
+    if (state.deliveryMode && allowed && state.selectedPaymentMethod && !allowed.includes(state.selectedPaymentMethod)) {
       dispatch({ type: 'SET_PAYMENT_METHOD', method: null })
     }
-  }, [state.deliveryMode, state.deliveryQuote.cashAllowed, state.selectedPaymentMethod])
+  }, [state.deliveryMode, state.deliveryQuote.allowedMethods, state.selectedPaymentMethod])
 
   const steps = stepsMap[state.mode === 'delivery' ? 'delivery' : 'takeaway'] || stepsMap.takeaway
 

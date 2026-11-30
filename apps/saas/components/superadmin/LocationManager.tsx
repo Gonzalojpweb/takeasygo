@@ -531,6 +531,7 @@ export default function LocationManager({ tenantSlug, initialLocations }: Props)
                     codigoPlataforma: loc.rapiboyConfig?.codigoPlataforma ?? '',
                     webhookSecret: loc.rapiboyConfig?.webhookSecret ?? '',
                     transferBufferPercentage: (loc.rapiboyConfig as any)?.transferBufferPercentage ?? 1.5,
+                    allowTransfer: (loc.rapiboyConfig as any)?.allowTransfer === true,
                   }}
                   onSave={() => window.location.reload()}
                 />

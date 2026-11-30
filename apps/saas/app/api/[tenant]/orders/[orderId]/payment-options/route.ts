@@ -1,4 +1,6 @@
 import Order from '@/models/Order'
+import Location from '@/models/Location'
+import { isMethodAllowedForRapiboy, rapiboyAllowedMethods, rapiboyMethodsMessage } from '@/lib/rapiboy/payment-methods'
 import Tenant from '@/models/Tenant'
 import { NextRequest, NextResponse } from 'next/server'
 import { rateLimit } from '@/lib/rateLimit'
@@ -84,11 +86,15 @@ export async function GET(
       deliveryCost: order.deliveryCost ?? 0,
     })
 
+    // Envío Rapiboy: solo los medios habilitados (lib/rapiboy/payment-methods).
+    const rapiboyLoc = order.orderMode === 'delivery' && order.deliveryProvider?.type === 'rapiboy'
+      ? await Location.findById(order.locationId).select('rapiboyConfig.allowTransfer').lean() as any
+      : null
     const options = catalog.methods.map((m) => ({
       id: m.id,
       label: m.label,
       description: m.description,
-      enabled: m.enabled,
+      enabled: m.enabled && (!rapiboyLoc || isMethodAllowedForRapiboy(m.id, rapiboyLoc.rapiboyConfig)),
       total: m.total,
       // Delta en centavos contra el total actual. Positivo = se paga más.
       delta: (m.total ?? currentTotal) - currentTotal,

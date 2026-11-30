@@ -18,6 +18,8 @@ interface RapiboyConfig {
   codigoPlataforma: string
   webhookSecret: string
   transferBufferPercentage: number
+  /** Habilitar transferencia para envíos Rapiboy (por defecto solo Mercado Pago). */
+  allowTransfer?: boolean
 }
 
 interface Props {
@@ -86,6 +88,24 @@ export default function RapiboyConfigSection({ tenantSlug, locationId, initialCo
               <option value="uat">UAT (Pruebas)</option>
               <option value="production">Producción</option>
             </select>
+          </div>
+
+          {/* Medios de pago con Rapiboy */}
+          <div className="rounded-lg border border-zinc-700 p-3">
+            <label className="flex items-start justify-between gap-3 cursor-pointer">
+              <span>
+                <span className="block text-xs font-semibold text-white">Permitir transferencia en envíos Rapiboy</span>
+                <span className="block text-[10px] text-zinc-500 mt-0.5">
+                  Apagado: los envíos Rapiboy de esta sede solo se pagan con Mercado Pago. Encendelo cuando el comercio tenga buena referencia de pagos del saldo semanal. El efectivo nunca va con Rapiboy.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={config.allowTransfer === true}
+                onChange={(e) => setConfig(p => ({ ...p, allowTransfer: e.target.checked }))}
+                className="mt-0.5 h-4 w-4 accent-emerald-500"
+              />
+            </label>
           </div>
 
           {/* API Token */}
