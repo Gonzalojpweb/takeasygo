@@ -122,7 +122,7 @@ export function VoidTableDialog({ tableNumber, summary, canAuthorize, busy, onCo
           {!canAuthorize && <p className="text-sm text-muted">La autoriza un admin o encargado con su PIN en este equipo.</p>}
 
           <div className="void-actions">
-            <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>Volver</button>
+            <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Volver</button>
             <button
               type="button"
               className="btn btn-danger"

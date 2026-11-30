@@ -380,7 +380,7 @@ function AppShell({
   setActiveContext: (ctx: ContextId) => void
   logout: () => void
 }) {
-  const { sidebarCollapsed } = useLayout()
+  const { sidebarCollapsed, panelHidden } = useLayout()
   // Obs. UX 25/10: ancho del panel de detalle regulable (como VS Code).
   const panelWidth = useContextPanelWidth()
   const role = profile?.role ?? tokenRole
@@ -423,7 +423,7 @@ function AppShell({
     // ÷ zoom), no el ancho físico. Auditoría responsive 08/11.
     <div className="ros-frame">
     <div
-      className={`ros-app${sidebarCollapsed ? " sidebar-collapsed" : ""}`}
+      className={`ros-app${sidebarCollapsed ? " sidebar-collapsed" : ""}${panelHidden ? " panel-hidden" : ""}`}
       style={panelWidth.width !== null ? ({ "--context-panel-width": `${panelWidth.width}px` } as CSSProperties) : undefined}
     >
       <Header

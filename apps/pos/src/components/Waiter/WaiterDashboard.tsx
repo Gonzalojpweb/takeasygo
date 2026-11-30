@@ -36,6 +36,7 @@ import { WaiterSectorGrid } from "./WaiterSectorGrid"
 import { SalonHeaderBar, useSalonView } from "../shared/SalonMap"
 import { WaiterContextPanel } from "./WaiterContextPanel"
 import { formatCurrency } from "../../utils/format"
+import { BackButton } from "../shared/BackButton"
 
 // ============================================================================
 // Salón — experiencia del mozo (Waiter Experience v2, mobile-first)
@@ -627,7 +628,7 @@ export function WaiterDashboard({ role }: { role?: string }) {
       {scene === "cocina" && (
         <div className="workspace-scene">
           <div className="workspace-header">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={backToTables}>← Mesas</button>
+            <BackButton label="Mesas" onClick={backToTables} />
             <div style={{ flex: 1 }}>
               <div className="workspace-title">Estado de cocina</div>
               <div className="workspace-subtitle">

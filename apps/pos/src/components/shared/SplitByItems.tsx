@@ -139,7 +139,7 @@ export function SplitByItems({ lines, initialPeople, onApply, onCancel }: SplitB
           </button>
         )}
         <span style={{ flex: 1 }} />
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancelar</button>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancelar</button>
         <button
           type="button"
           className="btn btn-primary"

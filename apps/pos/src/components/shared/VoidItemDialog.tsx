@@ -73,7 +73,7 @@ export function VoidItemDialog({ name, quantity, busy, onConfirm, onCancel }: Vo
           </div>
 
           <div className="void-actions">
-            <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>Cancelar</button>
+            <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancelar</button>
             <button
               type="button"
               className="btn btn-danger"

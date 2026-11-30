@@ -174,7 +174,7 @@ export function RefundDialog({ sale, showMoney, needsPin, busy, onConfirm, onCan
           )}
 
           <div className="void-actions">
-            <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>Cancelar</button>
+            <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancelar</button>
             <button type="button" className="btn btn-danger" disabled={!valid || busy} onClick={confirm}>
               {busy ? "Devolviendo…" : estimate !== null && estimate > 0 ? `Devolver ${formatCurrency(estimate)}` : "Devolver"}
             </button>

@@ -20,6 +20,7 @@ import { MethodBars, PAYMENT_METHOD_LABELS, ReportBlock, ReportKpi, ReportRows, 
 import { getCashSummary, getShiftsToday, type CashSummary, type ShiftsToday } from "../../services/cash"
 import { localToday, shiftDate } from "../../services/reports"
 import { MANUAL_TYPES, MovementForm, MovementSummary, OpenRegisterForm, movementMissing, type ManualType } from "./CashForms"
+import { BackButton } from "../shared/BackButton"
 
 // ============================================================================
 // Caja — Fase 1 de caja profesional (2026-10)
@@ -520,7 +521,7 @@ export function CashDashboard({ role }: { role?: string }) {
           subtitle: "Parcial — no cierra la caja",
           body: <p className="cash-help">Foto del turno en este momento. Solo lo ven encargados y admin.</p>,
         })
-        setActionBar({ center: <button className="btn btn-ghost" onClick={() => go("resumen")}>Volver</button> })
+        setActionBar({ center: <BackButton label="Resumen" onClick={() => go("resumen")} /> })
         break
 
       case "historial":
@@ -563,7 +564,7 @@ export function CashDashboard({ role }: { role?: string }) {
           body: <p className="cash-help">Cobros que se hicieron sin caja abierta o que no llegaron. Reasignalos a la caja actual.</p>,
         })
         setActionBar({
-          center: <button className="btn btn-ghost" onClick={() => go("resumen")}>Volver</button>,
+          center: <BackButton label="Resumen" onClick={() => go("resumen")} />,
           right:
             activeRegister && pendingMovements.length > 0 ? (
               <button

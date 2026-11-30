@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { Product, MenuCategory } from "@takeasygo/types"
 import { ChevronLeft, Search, SlidersHorizontal, Star, X } from "lucide-react"
 import { formatCurrency } from "../../utils/format"
@@ -104,6 +104,59 @@ function normalize(text: string): string {
  * que aparecer en nombre, descripción o categoría («mila nap» → Milanesa
  * napolitana). Pura para poder testearla.
  */
+// 29/11/2026 (rendimiento): cada tarjeta es su propio componente memorizado.
+// Al tocar un plato cambian el cursor y la marca «+1» de UNA o dos tarjetas:
+// antes eso volvía a armar las cientos de tarjetas de la carta en cada toque.
+interface TileProps {
+  product: Product
+  index: number
+  marked: boolean
+  /** Contador del último toque sobre ESTE plato (anima «+1»); null = ninguno. */
+  tapN: number | null
+  pauseMode: boolean
+  showImages: boolean
+  searching: boolean
+  promoPercent: number | null
+  onPick: (index: number, product: Product) => void
+}
+
+const ProductTile = memo(function ProductTile({ product, index, marked, tapN, pauseMode, showImages, searching, promoPercent, onPick }: TileProps) {
+  const price = formatCurrency(product.price)
+  return (
+    <button
+      type="button"
+      id={`psel-${product.id}`}
+      role="option"
+      aria-selected={marked}
+      className={`psel-tile${marked ? " marked" : ""}${product.isAvailable ? "" : " unavailable"}${pauseMode ? " pause-mode" : ""}${tapN !== null ? " is-tapped" : ""}`}
+      aria-disabled={!product.isAvailable && !pauseMode}
+      onClick={() => onPick(index, product)}
+      aria-label={`${product.name}, ${price}${product.isAvailable ? "" : `, ${unavailableLabel(product)}`}${product.modifiers?.length ? ", con opciones" : ""}`}
+    >
+      {showImages && <TileThumb product={product} />}
+      <span className="psel-tile-name">{product.name}</span>
+      {!product.isAvailable && (
+        <span className={`psel-tile-status psel-tile-status--${product.unavailableReason ?? "manual"}`}>{unavailableLabel(product)}</span>
+      )}
+      {product.isAvailable && typeof product.stockPortions === "number" && product.stockPortions <= LOW_STOCK_PORTIONS && (
+        <span className="psel-tile-status psel-tile-status--low">Quedan {product.stockPortions}</span>
+      )}
+      <span className="psel-tile-foot">
+        <span className="psel-tile-price">{price}</span>
+        {!pauseMode && promoPercent ? (
+          <span className="psel-tile-cat text-success" style={{ fontWeight: 800 }}>🏷️ −{promoPercent}%</span>
+        ) : null}
+        {pauseMode && <span className="psel-tile-cat">{product.isAvailable ? "Tocá para pausar" : "Tocá para reanudar"}</span>}
+        {!pauseMode && searching && <span className="psel-tile-cat">{product.category}</span>}
+        {!pauseMode && !searching && product.modifiers && product.modifiers.length > 0 && (
+          <SlidersHorizontal size={14} className="psel-tile-opts" aria-hidden />
+        )}
+      </span>
+      {tapN !== null && <span key={tapN} className="psel-tile-plus" aria-hidden>+1</span>}
+    </button>
+  )
+})
+
 export function searchProducts(products: Product[], query: string): Product[] {
   const terms = normalize(query.trim()).split(/\s+/).filter(Boolean)
   if (terms.length === 0) return products
@@ -120,7 +173,10 @@ function isTypingTarget(el: Element | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el as HTMLElement).isContentEditable
 }
 
-export function ProductSelector({
+// 29/11/2026 (rendimiento): memo. Antes cada plato agregado redibujaba la
+// carta entera (cientos de tarjetas) dos veces: en una tablet económica, varios
+// segundos por toque. Quien lo usa tiene que pasar props estables.
+export const ProductSelector = memo(function ProductSelector({
   products,
   categories,
   promoPercentOf,
@@ -213,6 +269,11 @@ export function ProductSelector({
 
   const safeCursor = Math.min(cursor, Math.max(0, filtered.length - 1))
 
+  // Manejador estable para las tarjetas memorizadas: llama siempre a la
+  // última versión de setCursor/add sin cambiar de identidad.
+  const pickRef = useRef<(index: number, product: Product) => void>(() => {})
+  const onPick = useCallback((index: number, product: Product) => pickRef.current(index, product), [])
+
   // Filtro nuevo ⇒ la grilla vuelve arriba.
   useLayoutEffect(() => {
     if (gridRef.current) gridRef.current.scrollTop = 0
@@ -241,6 +302,9 @@ export function ProductSelector({
     setTapped((prev) => ({ id: p.id, n: (prev?.n ?? 0) + 1 }))
     onSelectProduct(p)
   }, [onSelectProduct, onToggleAvailability, pauseMode])
+  useEffect(() => {
+    pickRef.current = (index, product) => { setCursor(index); add(product) }
+  }, [setCursor, add])
 
   useEffect(() => {
     if (!tapped) return
@@ -334,8 +398,8 @@ export function ProductSelector({
       <div className="psel-head">
         <div className="psel-searchrow">
           {back && (
-            <button type="button" className="psel-back" onClick={back.onClick} disabled={back.disabled}>
-              <ChevronLeft size={18} aria-hidden /> {back.label}
+            <button type="button" className="psel-back btn-back" onClick={back.onClick} disabled={back.disabled}>
+              <ChevronLeft size={20} strokeWidth={2.5} aria-hidden /> {back.label}
             </button>
           )}
           <label className="psel-search">
@@ -454,44 +518,20 @@ export function ProductSelector({
           aria-activedescendant={filtered[safeCursor] ? `psel-${filtered[safeCursor].id}` : undefined}
           style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`, gap: GAP }}
         >
-          {filtered.map((product, index) => {
-            const marked = index === safeCursor
-            const justTapped = tapped?.id === product.id
-            return (
-              <button
-                type="button"
-                id={`psel-${product.id}`}
-                key={product.id}
-                role="option"
-                aria-selected={marked}
-                className={`psel-tile${marked ? " marked" : ""}${product.isAvailable ? "" : " unavailable"}${pauseMode ? " pause-mode" : ""}${justTapped ? " is-tapped" : ""}`}
-                aria-disabled={!product.isAvailable && !pauseMode}
-                onClick={() => { setCursor(index); add(product) }}
-                aria-label={`${product.name}, ${formatCurrency(product.price)}${product.isAvailable ? "" : `, ${unavailableLabel(product)}`}${product.modifiers?.length ? ", con opciones" : ""}`}
-              >
-                {showImages && <TileThumb product={product} />}
-                <span className="psel-tile-name">{product.name}</span>
-                {!product.isAvailable && (
-                  <span className={`psel-tile-status psel-tile-status--${product.unavailableReason ?? "manual"}`}>{unavailableLabel(product)}</span>
-                )}
-                {product.isAvailable && typeof product.stockPortions === "number" && product.stockPortions <= LOW_STOCK_PORTIONS && (
-                  <span className="psel-tile-status psel-tile-status--low">Quedan {product.stockPortions}</span>
-                )}
-                <span className="psel-tile-foot">
-                  <span className="psel-tile-price">{formatCurrency(product.price)}</span>
-                  {!pauseMode && promoPercentOf?.(product) ? (
-                    <span className="psel-tile-cat text-success" style={{ fontWeight: 800 }}>🏷️ −{promoPercentOf(product)}%</span>
-                  ) : null}
-                  {pauseMode && <span className="psel-tile-cat">{product.isAvailable ? "Tocá para pausar" : "Tocá para reanudar"}</span>}
-                  {!pauseMode && query && <span className="psel-tile-cat">{product.category}</span>}
-                  {!pauseMode && !query && product.modifiers && product.modifiers.length > 0 && (
-                    <SlidersHorizontal size={14} className="psel-tile-opts" aria-hidden />
-                  )}
-                </span>
-                {justTapped && <span key={tapped.n} className="psel-tile-plus" aria-hidden>+1</span>}
-              </button>
-            )
-          })}
+          {filtered.map((product, index) => (
+            <ProductTile
+              key={product.id}
+              product={product}
+              index={index}
+              marked={index === safeCursor}
+              tapN={tapped?.id === product.id ? tapped.n : null}
+              pauseMode={pauseMode}
+              showImages={showImages}
+              searching={Boolean(query)}
+              promoPercent={promoPercentOf ? promoPercentOf(product) || null : null}
+              onPick={onPick}
+            />
+          ))}
           {filtered.length === 0 && (
             <div className="empty-state psel-empty">
               <span className="empty-state-text">{emptyText}</span>
@@ -515,4 +555,4 @@ export function ProductSelector({
       )}
     </div>
   )
-}
+})

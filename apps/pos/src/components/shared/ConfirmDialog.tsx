@@ -29,7 +29,7 @@ export function ConfirmDialog({ title, message, confirmLabel, busy, onConfirm, o
           <div id="confirm-title" className="approval-title">{title}</div>
           <p className="approval-message">{message}</p>
           <div className="void-actions">
-            <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>Cancelar</button>
+            <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancelar</button>
             <button ref={confirmRef} type="button" className="btn btn-primary" onClick={onConfirm} disabled={busy}>
               {busy ? "Procesando…" : confirmLabel}
             </button>

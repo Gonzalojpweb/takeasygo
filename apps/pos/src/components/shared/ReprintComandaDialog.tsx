@@ -96,7 +96,7 @@ export function ReprintComandaDialog({ rounds, title, needsPin, busy, onConfirm,
           {needsPin && <p className="text-sm text-muted">Lo autoriza un admin o encargado con su PIN en este equipo.</p>}
 
           <div className="void-actions">
-            <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>Volver</button>
+            <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Volver</button>
             <button ref={confirmRef} type="button" className="btn btn-primary" disabled={busy || ids.length === 0} onClick={() => onConfirm(ids, station)}>
               {busy ? "Enviando…" : ids.length > 1 ? `Reimprimir ${ids.length} comandas` : "Reimprimir comanda"}
             </button>
