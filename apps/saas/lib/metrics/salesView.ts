@@ -18,7 +18,7 @@ import {
   type SalesMetrics,
   type SalesRange,
 } from './sales'
-import { SALE_FILTER, channelFilter, escapeRegex, nextDay, toSaleRow, type RawOrder, type SaleRow } from './salesList'
+import { SALE_FILTER, channelFilter, escapeRegex, nextDay, redactSaleRow, toSaleRow, type RawOrder, type SaleRow } from './salesList'
 import { emptySalesCost, loadSalesCost, type SalesCost } from './salesCost'
 
 // ============================================================================
@@ -168,8 +168,8 @@ function docLabel(d: { kind: string; letter: string; pointOfSale: number; number
 }
 
 const VIEW_FIELDS =
-  'posId orderNumber source posTableId channel orderMode guests createdAt status total discountAmount payment.method payment.status posPayments voided itemVoids ' +
-  'items.menuItemId items.name items.categoryName items.quantity items.subtotal items.notes items.course items.customizations items.posDiscount'
+  'posId orderNumber source posTableId channel orderMode guests createdAt status total discountAmount payment.method payment.status posPayments voided itemVoids posRefunds ' +
+  'items._id items.menuItemId items.name items.categoryName items.quantity items.subtotal items.notes items.course items.customizations items.posDiscount items.posPriceAdjust items.comboComponent items.comboInstanceId'
 
 type ViewOrder = RawOrder & MetricOrder
 
@@ -352,14 +352,7 @@ export function redactSalesView(v: SalesViewResult): unknown {
   const nul = <T extends object>(o: T, keys: (keyof T)[]) => ({ ...o, ...Object.fromEntries(keys.map((k) => [k, null])) })
   return {
     ...v,
-    rows: v.rows.map((r) => ({
-      ...r,
-      total: null,
-      discounts: null,
-      costCents: null,
-      items: r.items.map((i) => ({ ...i, total: null, discount: i.discount ? { ...i.discount, amount: null } : null })),
-      payments: r.payments.map((x) => ({ ...x, amount: null })),
-    })),
+    rows: v.rows.map((r) => ({ ...(redactSaleRow(r) as object), costCents: null })),
     metrics: {
       ...v.metrics,
       totals: nul(v.metrics.totals, ['revenue', 'perGuest', 'discounts']),

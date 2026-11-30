@@ -49,6 +49,7 @@ export interface MetricOrder {
   payment?: { method?: string | null; status?: string | null } | null
   posPayments?: { method: string; amount: number }[] | null
   voided?: { at: Date } | null
+  posRefunds?: { parts: { method: string; amount: number }[] }[] | null
   items?: {
     menuItemId?: unknown
     name: string
@@ -145,6 +146,26 @@ export function computeComboMetrics(orders: Pick<MetricOrder, 'items'>[]): Combo
     .sort((a, b) => b.revenue - a.revenue)
 }
 
+/**
+ * Cobro por medio NETO de devoluciones parciales (29/11/2026): lo devuelto en
+ * cada medio se descuenta de sus partes. Pura.
+ */
+export function netPaymentsByMethod(
+  parts: readonly { method: string; amount: number }[],
+  refunds: readonly { parts: { method: string; amount: number }[] }[] | null | undefined
+): { method: string; amount: number }[] {
+  const refunded = new Map<string, number>()
+  for (const r of refunds ?? []) for (const p of r.parts) refunded.set(p.method, (refunded.get(p.method) ?? 0) + p.amount)
+  return parts
+    .map((p) => {
+      const pending = refunded.get(p.method) ?? 0
+      const take = Math.min(pending, p.amount)
+      refunded.set(p.method, pending - take)
+      return { method: p.method, amount: p.amount - take }
+    })
+    .filter((p) => p.amount > 0)
+}
+
 export function saleChannelOf(order: Pick<MetricOrder, 'source' | 'posTableId' | 'channel'>): SaleChannel {
   if (order.channel && DELIVERY_PLATFORM_IDS.has(order.channel)) return 'delivery'
   if (order.source === 'pos') return order.posTableId ? 'salon' : 'mostrador'
@@ -223,8 +244,9 @@ export function computeSalesMetrics(
     c.revenue += order.total
     if (channel === 'salon' && order.guests) c.guests += order.guests
 
+    // 29/11/2026: cobro NETO de devoluciones parciales (suma = total de la venta).
     const methods = order.posPayments?.length
-      ? order.posPayments
+      ? netPaymentsByMethod(order.posPayments, order.posRefunds)
       : [{ method: order.payment?.method ?? 'otro', amount: order.total }]
     for (const p of methods) {
       const cur = payments.get(p.method) ?? { amount: 0, count: 0 }
@@ -323,7 +345,7 @@ function nextDay(date: string): string {
 }
 
 const METRIC_FIELDS =
-  'source posTableId channel status total discountAmount guests createdAt payment.method payment.status posPayments voided ' +
+  'source posTableId channel status total discountAmount guests createdAt payment.method payment.status posPayments voided posRefunds.parts ' +
   'items.menuItemId items.name items.categoryName items.quantity items.subtotal items.posDiscount.amountCents items.itemType items.comboId items.comboComponent itemVoids tableVoid.amount tableVoid.wasted tableVoid.voidId'
 
 /**

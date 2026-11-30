@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 import Order from '@/models/Order'
 import type { PosContext } from './tenantContext'
 import { recordPartsInOpenRegister, type PaymentPartForCash } from './cashRecorder'
+import { netPosPayments } from './refunds'
 
 // ============================================================================
 // Conciliación de cobros ↔ caja antes del cierre (informe de caja X3/X7)
@@ -22,6 +23,7 @@ interface PaidPosOrder {
   orderNumber?: string | null
   posPayments?: { posId: string; method: PaymentPartForCash['method']; amount: number; paidAt?: Date }[] | null
   voided?: { at: Date; reason?: string; approvedBy?: string } | null
+  posRefunds?: { refundId: string; at: Date; approvedBy?: string; parts: { partPosId: string; method: string; amount: number }[] }[] | null
 }
 
 export async function reconcileShiftSales(ctx: PosContext, openedAt: Date): Promise<number> {
@@ -30,9 +32,9 @@ export async function reconcileShiftSales(ctx: PosContext, openedAt: Date): Prom
     locationId: new mongoose.Types.ObjectId(ctx.locationId),
     source: 'pos',
     deletedAt: null,
-    $or: [{ 'posPayments.paidAt': { $gte: openedAt } }, { 'voided.at': { $gte: openedAt } }],
+    $or: [{ 'posPayments.paidAt': { $gte: openedAt } }, { 'voided.at': { $gte: openedAt } }, { 'posRefunds.at': { $gte: openedAt } }],
   })
-    .select('posId orderNumber posPayments voided')
+    .select('posId orderNumber posPayments voided posRefunds')
     .limit(5000)
     .lean<PaidPosOrder[]>()
 
@@ -52,12 +54,27 @@ export async function reconcileShiftSales(ctx: PosContext, openedAt: Date): Prom
         movementPosId: (part) => `pay:${part.posId}`,
         onCreated: () => { recorded++ },
       })
+      // Devoluciones parciales del turno (29/11/2026): misma clave que la
+      // ruta /refund (`refund:<id>:<parte>`, relatedOrderId `<orden>~ref~<id>`).
+      for (const r of order.posRefunds ?? []) {
+        if (r.at < openedAt) continue
+        await recordPartsInOpenRegister(ctx, {
+          orderPosId: `${order.posId}~ref~${r.refundId.slice(0, 8)}`,
+          parts: r.parts.map((p) => ({ posId: p.partPosId, method: p.method as PaymentPartForCash['method'], amount: p.amount })),
+          type: 'refund',
+          source: 'void',
+          baseReason: `Devolución parcial (conciliada al cierre)`,
+          approvedBy: r.approvedBy ?? null,
+          movementPosId: (part) => `refund:${r.refundId}:${part.posId}`,
+          onCreated: () => { recorded++ },
+        })
+      }
       // Venta anulada en el turno: su devolución (misma clave que la ruta
-      // de anulación, `void:<parte>`).
+      // de anulación, `void:<parte>`), por lo cobrado NETO de parciales.
       if (order.voided && order.voided.at >= openedAt) {
         await recordPartsInOpenRegister(ctx, {
           orderPosId: order.posId,
-          parts,
+          parts: netPosPayments(parts, order.posRefunds).filter((p) => p.amount > 0),
           type: 'refund',
           source: 'void',
           baseReason: `Anulación (conciliada al cierre)`,

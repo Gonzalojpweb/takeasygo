@@ -11,6 +11,7 @@ import {
   invoiceLetterFor,
   isValidCuit,
   normalizeCuit,
+  resolveIvaRate,
   type IssuerIvaCondition,
 } from '@takeasygo/business'
 import { runAfterResponse } from '@/lib/after-response'
@@ -550,6 +551,19 @@ export async function issueCreditNoteForOrder(input: {
   const existing = await FiscalDocument.findOne({ tenantId, idempotencyKey })
   if (existing) return existing.status === 'authorized' ? existing : authorizeDocument(existing, { fetchImpl: input.fetchImpl })
 
+  // 29/11/2026: si hubo devoluciones parciales con su NC, la NC final acredita
+  // solo lo que queda: las líneas que la orden tiene hoy (ya netas de lo
+  // devuelto). Sin parciales, la NC es el espejo exacto de la factura.
+  const partials = await FiscalDocument.countDocuments({ tenantId, orderId: invoice.orderId, kind: 'credit_note', idempotencyKey: { $regex: `^credit:${String(input.orderId)}:` }, status: { $ne: 'rejected' } })
+  let amounts = invoice.amounts
+  let ivaGroups = invoice.ivaGroups
+  let lines = invoice.lines
+  if (partials > 0) {
+    const remaining = await remainingCreditFor(tenantId, input.orderId, invoice)
+    if (!remaining) return null
+    ;({ amounts, ivaGroups, lines } = remaining)
+  }
+
   let doc: IFiscalDocument
   try {
     doc = await FiscalDocument.create({
@@ -568,9 +582,133 @@ export async function issueCreditNoteForOrder(input: {
       status: 'pending',
       issuedAt: new Date(),
       receiver: invoice.receiver,
-      amounts: invoice.amounts,
-      ivaGroups: invoice.ivaGroups,
-      lines: invoice.lines,
+      amounts,
+      ivaGroups,
+      lines,
+      associated: {
+        documentId: invoice._id,
+        cbteTipo: invoice.cbteTipo,
+        pointOfSale: invoice.pointOfSale,
+        number: invoice.number,
+        issuedAt: invoice.issuedAt,
+      },
+      idempotencyKey,
+      createdBy: input.userId,
+    })
+  } catch (err) {
+    if ((err as { code?: number })?.code === 11000) {
+      const winner = await FiscalDocument.findOne({ tenantId, idempotencyKey })
+      if (winner) return winner
+    }
+    throw err
+  }
+  return authorizeDocument(doc, { fetchImpl: input.fetchImpl })
+}
+
+type CreditAmounts = Pick<IFiscalDocument, 'amounts' | 'ivaGroups' | 'lines'>
+
+function creditAmountsFrom(
+  lines: { description: string; quantity: number; grossCents: number; ivaRate: number }[],
+  ivaCondition: IssuerIvaCondition
+): CreditAmounts {
+  const breakdown = computeIvaBreakdown(lines as never, 0, ivaCondition)
+  return {
+    amounts: { totalCents: breakdown.totalCents, netCents: breakdown.netCents, ivaCents: breakdown.ivaCents, exemptCents: breakdown.exemptCents },
+    ivaGroups: breakdown.groups.map((g) => ({ ivaRate: g.ivaRate, afipId: g.afipId, baseCents: g.netCents, amountCents: g.ivaCents })) as IFiscalDocument['ivaGroups'],
+    lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, totalCents: l.grossCents, ivaRate: l.ivaRate })) as IFiscalDocument['lines'],
+  }
+}
+
+/** Lo ya acreditado con NC parciales (no rechazadas) de la factura de una orden. */
+async function partialCreditedCents(tenantId: mongoose.Types.ObjectId, orderId: mongoose.Types.ObjectId | string): Promise<number> {
+  const docs = await FiscalDocument.find({ tenantId, kind: 'credit_note', idempotencyKey: { $regex: `^credit:${String(orderId)}:` }, status: { $ne: 'rejected' } })
+    .select('amounts.totalCents')
+    .lean<{ amounts: { totalCents: number } }[]>()
+  return docs.reduce((s, d) => s + d.amounts.totalCents, 0)
+}
+
+/**
+ * NC final después de devoluciones parciales: las líneas que la orden tiene
+ * hoy. Tiene que coincidir con factura − lo ya acreditado; si no coincide
+ * (una devolución quedó sin su NC) no se adivina: se revisa en Facturación.
+ */
+async function remainingCreditFor(tenantId: mongoose.Types.ObjectId, orderId: mongoose.Types.ObjectId | string, invoice: IFiscalDocument): Promise<CreditAmounts | null> {
+  const credited = await partialCreditedCents(tenantId, orderId)
+  const remaining = invoice.amounts.totalCents - credited
+  if (remaining <= 0) return null
+  const profile = await loadProfile(tenantId)
+  const order = await Order.findOne({ _id: orderId, tenantId }).lean<OrderLean>()
+  if (!order) throw new FiscalIssueError('Orden no encontrada', 404)
+  const rates = await ivaRatesForLocation(tenantId, order.locationId, profile.defaultIvaRate)
+  const { lines } = buildFiscalLines(order, rates, profile.defaultIvaRate)
+  const sum = lines.reduce((s, l) => s + l.grossCents, 0)
+  if (sum !== remaining) {
+    throw new FiscalIssueError(`La venta (${sum}) no coincide con lo facturado menos lo acreditado (${remaining}): revisalo en Facturación`)
+  }
+  return creditAmountsFrom(lines, profile.ivaCondition!)
+}
+
+/**
+ * 29/11/2026 — Nota de crédito PARCIAL por una devolución de platos. Asociada
+ * a la factura de la orden, con las líneas devueltas y su IVA por alícuota.
+ * Sin factura autorizada no hace nada (null). Idempotente por devolución.
+ */
+export async function issuePartialCreditNoteForOrder(input: {
+  tenantId: string
+  orderId: mongoose.Types.ObjectId | string
+  refundId: string
+  lines: { menuItemId: string | null; name: string; quantity: number; amount: number }[]
+  userId: string
+  fetchImpl?: FetchLike
+}): Promise<IFiscalDocument | null> {
+  const tenantId = new mongoose.Types.ObjectId(input.tenantId)
+  const invoice = await FiscalDocument.findOne({ tenantId, idempotencyKey: `invoice:${String(input.orderId)}` })
+  if (!invoice || invoice.status !== 'authorized' || invoice.number === null) return null
+
+  const idempotencyKey = `credit:${String(input.orderId)}:${input.refundId}`
+  const existing = await FiscalDocument.findOne({ tenantId, idempotencyKey })
+  if (existing) return existing.status === 'authorized' ? existing : authorizeDocument(existing, { fetchImpl: input.fetchImpl })
+
+  if (await FiscalDocument.exists({ tenantId, idempotencyKey: `credit:${String(input.orderId)}`, status: { $ne: 'rejected' } })) {
+    throw new FiscalIssueError('La factura ya tiene su nota de crédito total')
+  }
+  const profile = await loadProfile(tenantId)
+  const rates = await ivaRatesForLocation(tenantId, invoice.locationId, profile.defaultIvaRate)
+  const defaultRate = resolveIvaRate(null, null, profile.defaultIvaRate)
+  const lines = input.lines
+    .filter((l) => l.amount > 0)
+    .map((l) => ({
+      description: l.name.slice(0, 200),
+      quantity: l.quantity,
+      grossCents: l.amount,
+      ivaRate: (l.menuItemId && rates.get(l.menuItemId)) || defaultRate,
+    }))
+  const total = lines.reduce((s, l) => s + l.grossCents, 0)
+  if (total <= 0) return null
+  const credited = await partialCreditedCents(tenantId, input.orderId)
+  if (credited + total > invoice.amounts.totalCents) {
+    throw new FiscalIssueError('La devolución supera lo que queda de la factura')
+  }
+  const credit = creditAmountsFrom(lines, profile.ivaCondition!)
+
+  let doc: IFiscalDocument
+  try {
+    doc = await FiscalDocument.create({
+      tenantId,
+      locationId: invoice.locationId,
+      orderId: invoice.orderId,
+      orderPosId: invoice.orderPosId,
+      orderNumber: invoice.orderNumber,
+      kind: 'credit_note',
+      letter: invoice.letter,
+      cbteTipo: cbteTipoFor(invoice.letter, 'credit_note'),
+      pointOfSale: invoice.pointOfSale,
+      environment: invoice.environment,
+      issuerCuit: invoice.issuerCuit,
+      status: 'pending',
+      issuedAt: new Date(),
+      receiver: invoice.receiver,
+      ...credit,
       associated: {
         documentId: invoice._id,
         cbteTipo: invoice.cbteTipo,

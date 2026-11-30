@@ -1,5 +1,5 @@
 import type { ItemCourse, OrderItem } from "@takeasygo/types"
-import { Percent, Plus, Send, Wallet } from "lucide-react"
+import { Percent, Plus, Send, Tags, Wallet } from "lucide-react"
 import { formatCurrency } from "../../utils/format"
 import { CourseChip, CourseGroupHeader, CourseHoldControl, groupByCourse, hasCourses } from "./Courses"
 import type { CartPromo } from "../../utils/menu-promos"
@@ -47,13 +47,25 @@ interface OrderReviewProps {
    * de promos; acá solo se muestra el detalle.
    */
   promoOf?: (index: number) => CartPromo | null
+  /**
+   * 29/11/2026 (Mostrador): precio cambiado por plato (app externa). total =
+   * lo que suma en la venta; general = hay un importe final a toda la venta.
+   */
+  lineAdjust?: {
+    amountOf: (index: number) => number
+    labelOf: (index: number) => string | undefined
+    onEdit: (index: number) => void
+    total: number
+    general: boolean
+  }
 }
 
-export function OrderReview({ title, subtitle, items, cartTotal, sentTotal, busy, onAddMore, onSendToKitchen, onCharge, courseHold, onSetCourse, lineDiscount, promoOf }: OrderReviewProps) {
+export function OrderReview({ title, subtitle, items, cartTotal, sentTotal, busy, onAddMore, onSendToKitchen, onCharge, courseHold, onSetCourse, lineDiscount, promoOf, lineAdjust }: OrderReviewProps) {
   const promoTotal = promoOf ? items.reduce((s, _i, idx) => s + (promoOf(idx)?.cents ?? 0), 0) : 0
   const units = items.reduce((n, i) => n + i.quantity, 0)
   const discountTotal = lineDiscount?.total ?? 0
-  const chargeTotal = cartTotal + sentTotal - discountTotal
+  const adjustTotal = lineAdjust?.total ?? 0
+  const chargeTotal = cartTotal + sentTotal - discountTotal + adjustTotal
 
   return (
     <div className="review">
@@ -88,6 +100,11 @@ export function OrderReview({ title, subtitle, items, cartTotal, sentTotal, busy
                     Desc. {lineDiscount.labelOf(idx)} −{formatCurrency(lineDiscount.amountOf(idx))}
                   </span>
                 )}
+                {lineAdjust && lineAdjust.amountOf(idx) > 0 && (
+                  <span className="review-discount">
+                    Precio {lineAdjust.labelOf(idx)} +{formatCurrency(lineAdjust.amountOf(idx))}
+                  </span>
+                )}
               </div>
               <span className="review-price">{formatCurrency(item.total)}</span>
               {lineDiscount && item.total > 0 && (
@@ -100,6 +117,18 @@ export function OrderReview({ title, subtitle, items, cartTotal, sentTotal, busy
                   title="Descuento en este plato"
                 >
                   <Percent size={16} aria-hidden />
+                </button>
+              )}
+              {lineAdjust && item.total > 0 && !item.comboComponent && (
+                <button
+                  type="button"
+                  className={`review-discount-btn${lineAdjust.amountOf(idx) > 0 ? " active" : ""}`}
+                  onClick={() => lineAdjust.onEdit(idx)}
+                  disabled={busy}
+                  aria-label={`Otro precio para ${item.name}`}
+                  title="Otro precio (app externa)"
+                >
+                  <Tags size={16} aria-hidden />
                 </button>
               )}
             </li>
@@ -123,6 +152,12 @@ export function OrderReview({ title, subtitle, items, cartTotal, sentTotal, busy
             </div>
           )}
           {sentTotal > 0 && <div><dt>Ya enviado a cocina</dt><dd>{formatCurrency(sentTotal)}</dd></div>}
+          {adjustTotal > 0 && (
+            <div>
+              <dt>{lineAdjust?.general ? "Importe final de la app" : "Precios de app externa"}</dt>
+              <dd>+{formatCurrency(adjustTotal)}</dd>
+            </div>
+          )}
           {discountTotal > 0 && (
             <div className="text-success">
               <dt>{lineDiscount?.general ? "Descuento a toda la venta" : "Descuentos por plato"}</dt>

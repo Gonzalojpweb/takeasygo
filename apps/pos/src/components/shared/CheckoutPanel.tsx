@@ -57,6 +57,11 @@ interface CheckoutPanelProps {
    * muestra la fila; `onEdit` abre el diálogo de descuento.
    */
   discount?: { appliedCents: number; label?: string; onEdit: () => void }
+  /**
+   * 29/11/2026 (Mostrador): cobrar otro precio (pedido de app externa).
+   * `appliedCents` > 0 ⇒ se muestra lo que suma; `onEdit` abre el diálogo.
+   */
+  priceAdjust?: { appliedCents: number; label?: string; onEdit: () => void }
   /** «Dividir cuenta» desde la mesa: abre directo en «Por platos». */
   startSplit?: boolean
   /** Propina (piloto 06/11). Default: visible. */
@@ -99,7 +104,7 @@ export function isClubPhoneValid(phone: string): boolean {
   return digits.length === 0 || (digits.length >= 8 && digits.length <= 15)
 }
 
-export function CheckoutPanel({ total, busy = false, onConfirm, sendToKitchen, clubPhone, invoice, splitLines, guests, discount, startSplit = false, tips = true }: CheckoutPanelProps) {
+export function CheckoutPanel({ total, busy = false, onConfirm, sendToKitchen, clubPhone, invoice, splitLines, guests, discount, priceAdjust, startSplit = false, tips = true }: CheckoutPanelProps) {
   const [parts, setParts] = useState<CheckoutPart[]>([])
   const [amountText, setAmountText] = useState<Record<string, string>>({})
   const [received, setReceived] = useState("")
@@ -211,6 +216,16 @@ export function CheckoutPanel({ total, busy = false, onConfirm, sendToKitchen, c
               ) : null}
               <button type="button" className="btn btn-secondary btn-sm" onClick={discount.onEdit}>
                 % {discount.appliedCents > 0 ? "Cambiar descuento" : "Descuento"}
+              </button>
+            </div>
+          )}
+          {priceAdjust && (
+            <div className="checkout-discount">
+              {priceAdjust.appliedCents > 0 ? (
+                <span>Precio {priceAdjust.label ? `${priceAdjust.label} ` : ""}+{formatCurrency(priceAdjust.appliedCents)}</span>
+              ) : null}
+              <button type="button" className="btn btn-secondary btn-sm" onClick={priceAdjust.onEdit}>
+                {priceAdjust.appliedCents > 0 ? "Cambiar precio" : "Otro precio (app externa)"}
               </button>
             </div>
           )}

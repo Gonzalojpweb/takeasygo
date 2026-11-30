@@ -469,6 +469,11 @@ export interface Order {
   paymentSource?: 'pos_charged' | 'external_prepaid'
   /** Venta anulada con devolución (Fase 1 de caja). Ausente si no se anuló. */
   voided?: { at: Date; reason: string }
+  /**
+   * Devoluciones parciales de la venta cobrada (29/11/2026). `total` ya está
+   * neto de ellas; los `payments` siguen siendo lo cobrado originalmente.
+   */
+  refunds?: OrderRefund[]
   /** Timestamp de integración al POS */
   integratedAt?: Date
   /** Quién integró el pedido al POS */
@@ -516,6 +521,11 @@ export interface OrderItem {
    * descuento; `amount` es lo descontado en centavos.
    */
   discount?: OrderItemDiscount
+  /**
+   * Precio cambiado al cobrar (29/11/2026, pedido de app externa). `total`
+   * ya lo incluye; `amount` es lo sumado al precio de carta en centavos.
+   */
+  priceAdjust?: OrderItemPriceAdjust
   comboId?: string
   comboComponent?: boolean
   comboName?: string
@@ -534,6 +544,31 @@ export interface OrderItemDiscount {
   reason: string
   /** Nota del descuento (21/11/2026: nombre de la promo «Descuento %»). */
   note?: string
+}
+
+export interface OrderItemPriceAdjust {
+  /** Centavos sumados a la línea sobre el precio de carta. */
+  amount: number
+  /** Centavos de más por unidad (precio cambiado por plato). Ausente = parte de un importe final. */
+  unit?: number
+  scope: "item" | "order"
+  reason: "external_app" | "price_update" | "other"
+  /** App del pedido (PedidosYa, Rappi…). */
+  channel?: string
+  note?: string
+}
+
+/** Devolución parcial de una venta cobrada (Order.refunds). */
+export interface OrderRefund {
+  id: string
+  at: Date
+  reason: string
+  note?: string
+  amount: number
+  lines: { lineId: string; name: string; quantity: number; amount: number }[]
+  parts: { method: PaymentMethod; amount: number }[]
+  /** Hay comprobante: nota de crédito electrónica o de la impresora fiscal. */
+  creditNote?: "electronic" | "controller"
 }
 
 export interface OrderItemModifier {

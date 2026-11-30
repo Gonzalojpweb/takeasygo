@@ -71,7 +71,7 @@ export function assertDiscountable(order: OrderDoc): void {
  * Con factura emitida el importe ya es un comprobante fiscal: cambiarlo lo
  * descuadra. Corresponde anular y refacturar (nota de crédito).
  */
-async function assertNotInvoiced(ctx: PosContext, orders: OrderDoc[]): Promise<void> {
+export async function assertNotInvoiced(ctx: PosContext, orders: OrderDoc[]): Promise<void> {
   const ids = orders.map((o) => o._id).filter((id): id is mongoose.Types.ObjectId => Boolean(id))
   if (ids.length === 0) return
   const invoiced = await FiscalDocument.exists({
@@ -83,6 +83,16 @@ async function assertNotInvoiced(ctx: PosContext, orders: OrderDoc[]): Promise<v
   if (invoiced) {
     throw PosError.conflict('La cuenta ya tiene factura emitida: no se puede cambiar su importe. Anulá la factura (nota de crédito) primero.')
   }
+}
+
+/**
+ * 29/11/2026: una línea con precio cambiado (ajuste hacia arriba, app
+ * externa) no se descuenta: serían dos ajustes de signo contrario sobre el
+ * mismo plato. `lineId` null = cualquier línea de la cuenta.
+ */
+export function assertNoPriceAdjust(items: DiscountedItem[], lineId: string | null): void {
+  const hit = items.some((i) => i.posPriceAdjust && (!lineId || String(i._id) === lineId))
+  if (hit) throw PosError.conflict('Hay un precio cambiado (app externa) en la cuenta: quitalo antes de aplicar un descuento')
 }
 
 // ── Importes de la cuenta ───────────────────────────────────────────────────
@@ -343,6 +353,7 @@ export async function discountOrder(
 ): Promise<{ order: OrderDoc; discountedCents: number }> {
   assertDiscountable(order)
   if (input.finalCents !== null && lineId) throw PosError.validation('El importe final es para toda la cuenta, no para un plato')
+  assertNoPriceAdjust(order.items as DiscountedItem[], lineId)
   await assertNotInvoiced(ctx, [order])
 
   // Pasada en seco para evaluar (approvedBy se completa después).
@@ -390,6 +401,7 @@ export async function discountOrderLines(
     if (e.input.finalCents !== null) throw PosError.validation('El importe final es para toda la cuenta, no para un plato')
     if (seen.has(e.lineId)) throw PosError.validation('Un plato aparece dos veces en los descuentos')
     seen.add(e.lineId)
+    assertNoPriceAdjust(order.items as DiscountedItem[], e.lineId)
   }
   await assertNotInvoiced(ctx, [order])
 
@@ -447,7 +459,10 @@ export async function discountTable(
 ): Promise<{ orders: OrderDoc[]; discountedCents: number }> {
   const rounds = await openTableRounds(ctx, tableId)
   if (rounds.length === 0) throw PosError.conflict('La mesa no tiene nada sin cobrar')
-  for (const r of rounds) assertDiscountable(r)
+  for (const r of rounds) {
+    assertDiscountable(r)
+    assertNoPriceAdjust(r.items as DiscountedItem[], null)
+  }
   await assertNotInvoiced(ctx, rounds)
 
   const at = (await trustedOfflineAt(ctx)) ?? new Date()
@@ -543,6 +558,7 @@ export async function applyNetworkBenefitDiscount(
   if ((order.items as DiscountedItem[]).some((i) => i.posDiscount)) {
     throw PosError.conflict('La cuenta ya tiene un descuento: quitalo para aplicar el beneficio de la red')
   }
+  assertNoPriceAdjust(order.items as DiscountedItem[], null)
   await assertNotInvoiced(ctx, [order])
   if (!Number.isInteger(amountCents) || amountCents <= 0) throw PosError.validation('Importe del beneficio inválido')
   const input: DiscountInput = { kind: 'amount', value: amountCents, reason: 'agreement', note: `Beneficio de la red ${benefitRef}`.slice(0, 140), finalCents: null }

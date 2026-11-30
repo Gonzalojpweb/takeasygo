@@ -17,6 +17,7 @@ import { documentSummary, issueCreditNoteForOrder } from '@/lib/fiscal/issue'
 import { enqueueFiscalTicket } from '@/lib/fiscal/ticket'
 import { creditNoteForControllerOrder } from '@/lib/fiscal/controller'
 import type { PaymentMethod } from '@takeasygo/types'
+import { netPosPayments } from '@/lib/pos-online/refunds'
 
 // ============================================================================
 // POST /api/[tenant]/pos/orders/[id]/void — anular una venta COBRADA
@@ -71,10 +72,17 @@ export const POST = posRoute<{ tenant: string; id: string }>('orders.pay', async
     return NextResponse.json({ order: toPosOrder(order as never) })
   }
   // PosOrderDoc declara posPayments sin posId; el documento real lo tiene.
-  const parts = (order as unknown as { posPayments?: { posId: string; method: string; amount: number }[] | null }).posPayments ?? []
-  if (parts.length === 0) {
+  const raw = order as unknown as {
+    posPayments?: { posId: string; method: string; amount: number }[] | null
+    posRefunds?: { parts: { partPosId: string; method: string; amount: number }[] }[] | null
+  }
+  const paidParts = raw.posPayments ?? []
+  if (paidParts.length === 0) {
     throw PosError.conflict('La orden no está cobrada: cancelala desde el pedido')
   }
+  // 29/11/2026: se devuelve lo cobrado NETO (lo ya devuelto en devoluciones
+  // parciales no sale dos veces de la caja). Misma cuenta que la conciliación.
+  const parts = netPosPayments(paidParts, raw.posRefunds).filter((p) => p.amount > 0)
 
   const register = await findOpenRegister(ctx)
   if (!register) {

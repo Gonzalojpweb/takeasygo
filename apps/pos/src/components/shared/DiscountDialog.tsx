@@ -75,9 +75,11 @@ export function DiscountDialog({ target, base, hasDiscount, busy, allowFinal = f
     mode === "final" && finalText.trim() !== ""
       ? finalCents === null
         ? "Importe inválido"
-        : finalCents >= base
-          ? `Tiene que ser menor que ${formatCurrency(base)}`
-          : null
+        : finalCents > base
+          ? `Es mayor que la cuenta (${formatCurrency(base)}). Para cobrar más usá «Otro precio».`
+          : finalCents === base
+            ? `Tiene que ser menor que ${formatCurrency(base)}`
+            : null
       : null
 
   const off = useMemo(() => {

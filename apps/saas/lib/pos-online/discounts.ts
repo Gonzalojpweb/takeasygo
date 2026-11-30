@@ -92,9 +92,21 @@ export function parseDiscountInput(body: Record<string, unknown>): DiscountInput
   }
 }
 
-/** Importe de la línea sin descuento (base + extras) × cantidad. */
-export function grossOf(item: Pick<SaasOrderItemDraft, 'basePrice' | 'extraPrice' | 'quantity'>): number {
-  return (item.basePrice + item.extraPrice) * item.quantity
+/**
+ * Importe de la línea sin descuento: (base + extras) × cantidad, más el
+ * ajuste de precio hacia arriba si lo tiene (29/11/2026, priceAdjust.ts).
+ */
+export function grossOf(item: Pick<SaasOrderItemDraft, 'basePrice' | 'extraPrice' | 'quantity' | 'posPriceAdjust'>): number {
+  return (item.basePrice + item.extraPrice) * item.quantity + (item.posPriceAdjust?.amountCents ?? 0)
+}
+
+/** El ajuste de precio de una línea con otra cantidad: el precio por unidad acompaña; un monto fijo queda. */
+export function adjustForQuantity(adjust: SaasOrderItemDraft['posPriceAdjust'], quantity: number): SaasOrderItemDraft['posPriceAdjust'] {
+  if (!adjust) return adjust ?? null
+  if (adjust.unitCents && adjust.unitCents > 0) {
+    return quantity > 0 ? { ...adjust, amountCents: adjust.unitCents * quantity } : null
+  }
+  return adjust
 }
 
 /** Centavos a descontar de una línea de importe `gross`. */
@@ -173,7 +185,7 @@ export function removeDiscount(items: DiscountedItem[], lineId: string | null): 
  * importe nuevo; un monto fijo se mantiene, sin superar la línea.
  */
 export function withQuantityKeepingDiscount(item: DiscountedItem, quantity: number): DiscountedItem {
-  const resized = { ...item, quantity }
+  const resized = { ...item, quantity, ...(item.posPriceAdjust ? { posPriceAdjust: adjustForQuantity(item.posPriceAdjust, quantity) } : {}) }
   const d = item.posDiscount
   if (!d) return { ...resized, subtotal: grossOf(resized) }
   const gross = grossOf(resized)
