@@ -2121,6 +2121,7 @@ export async function POST(
             cost: deliveryResult.cost,
             distance: deliveryResult.distance,
             quoteToken: newQuoteToken ?? null,
+            cashAllowed: deliveryResult.provider !== 'rapiboy',
           },
         }, { status: 422 })
       }
@@ -2133,6 +2134,15 @@ export async function POST(
         apt: body.deliveryAddress.apt,
         city: body.deliveryAddress.city,
         coordinates: deliveryResult.coordinates,
+      }
+
+      // ── Rapiboy no acepta efectivo (decisión del dueño 30/11/2026): el
+      // repartidor no puede volver al local a entregar la plata.
+      if (deliveryResult.provider === 'rapiboy' && paymentMethod === 'cash') {
+        return NextResponse.json({
+          errorCode: 'CASH_NOT_ALLOWED_FOR_DELIVERY',
+          error: 'Para esta dirección el envío no se puede pagar en efectivo. Elegí otro medio de pago.',
+        }, { status: 400 })
       }
 
       // ── Rapiboy (30/11/2026): el envío ya trae margen + colchón y es el

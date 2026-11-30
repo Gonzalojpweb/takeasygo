@@ -236,6 +236,22 @@ describe('change-payment-method — guardas', () => {
    EFECTIVO — confirmed + pending (cobra contra entrega), sin bifurcación.
    ══════════════════════════════════════════════════════════════════════════ */
 describe('change-payment-method → efectivo', () => {
+  it('envío Rapiboy: no se puede pasar a efectivo (30/11/2026) y la orden no cambia', async () => {
+    const order = await makeStuckOrder({
+      orderMode: 'delivery',
+      deliveryCost: 709_093,
+      deliveryProvider: { type: 'rapiboy', rapiboy: { checkoutCost: 635_958, transferBuffer: 9_539 } },
+    })
+    const res = await changePaymentMethod(
+      postReq(order._id.toString(), { method: 'cash' }, { 'x-tracking-token': TRACKING_TOKEN }),
+      params(order._id.toString())
+    )
+    expect(res.status).toBe(400)
+    const after = await Order.findById(order._id)
+    expect(after!.payment.method).toBe('mercadopago')
+    expect(after!.status).toBe('awaiting_payment')
+  })
+
   it('confirma el pedido al instante (confirmed) con el cobro pendiente hasta delivered', async () => {
     const order = await makeStuckOrder()
     const res = await changePaymentMethod(

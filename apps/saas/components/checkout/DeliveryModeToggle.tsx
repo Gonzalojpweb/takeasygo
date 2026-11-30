@@ -50,7 +50,7 @@ export default function DeliveryModeToggle() {
           type="button"
           onClick={() => {
             dispatch({ type: 'SET_DELIVERY_MODE', delivery: false })
-            dispatch({ type: 'SET_DELIVERY_QUOTE', quote: { loading: false, cost: 0, quoteToken: null, distance: 0, withinRange: false, error: null } })
+            dispatch({ type: 'SET_DELIVERY_QUOTE', quote: { loading: false, cost: 0, quoteToken: null, cashAllowed: true, distance: 0, withinRange: false, error: null } })
             dispatch({ type: 'SET_DELIVERY_CONFIRMED', confirmed: false })
             router.replace(`/${tenantSlug}/menu/${locationPath}/takeaway/checkout`)
           }}

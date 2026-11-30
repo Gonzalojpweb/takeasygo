@@ -135,7 +135,7 @@ export default function RapiboyConfigSection({ tenantSlug, locationId, initialCo
               step={1}
             />
             <p className="text-[10px] text-zinc-600 mt-1">
-              Se suma al precio de Rapiboy en todos los medios de pago. TakeasyGO le paga el viaje a Rapiboy y se queda con el envío entero en Mercado Pago y transferencia; en efectivo cobra Rapiboy + colchón en el saldo semanal y el margen queda para el comercio. Ni el comercio ni el cliente ven este %: solo ven «Envío» / «Envíos».
+              Se suma al precio de Rapiboy en todos los medios de pago. TakeasyGO le paga el viaje a Rapiboy y se queda con el envío entero (Mercado Pago o transferencia; los envíos Rapiboy no aceptan efectivo). Ni el comercio ni el cliente ven este %: solo ven «Envío» / «Envíos».
             </p>
           </div>
 

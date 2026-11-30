@@ -108,6 +108,9 @@ export async function POST(
         cost: result.cost,
         maxRangeKm: result.maxRangeKm,
         quoteToken,
+        // 30/11/2026: los envíos tercerizados no aceptan efectivo (el
+        // repartidor no puede volver al local con la plata).
+        cashAllowed: false,
       })
     }
 
