@@ -240,9 +240,10 @@ export function deliveryPlatformFeeOf(rapiboyCostCents: number, percent: number)
  * (centavos):
  *  - Mercado Pago / Kripton / transferencia: el envío ENTERO (va en el split
  *    de MP o en el saldo semanal).
- *  - Efectivo: el cliente le paga el envío al local; TakeasyGO recupera el
- *    costo de Rapiboy y gana solo el colchón (Rapiboy + colchón en el saldo
- *    semanal). El margen queda para el comercio.
+ *  - Efectivo: NO se acepta con Rapiboy (decisión del dueño 30/11/2026: el
+ *    repartidor no puede volver al local con la plata; lo bloquean el
+ *    checkout, POST /orders y change-payment-method). La rama queda por
+ *    seguridad para pedidos viejos: Rapiboy + colchón.
  * Nunca se le muestra al comercio ni al cliente esta composición.
  */
 export function rapiboyTakeasygoShare(

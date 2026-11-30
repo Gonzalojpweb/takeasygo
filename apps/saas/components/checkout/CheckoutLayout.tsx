@@ -178,7 +178,7 @@ function CheckoutLayoutInner() {
           selectedPaymentMethod={selectedPaymentMethod}
           kriptonEnabled={kriptonEnabled}
           transferEnabled={transferEnabled}
-          cashEnabled={cashEnabled}
+          cashEnabled={cashEnabled && !(deliveryMode && deliveryQuote?.cashAllowed === false)}
           subtotal={subtotal}
           discountAmount={discountAmount}
           activeQrPromo={activeQrPromo}

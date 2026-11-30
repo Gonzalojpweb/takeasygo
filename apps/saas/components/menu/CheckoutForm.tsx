@@ -229,13 +229,14 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
     withinRange: boolean
     error: string | null
     quoteToken?: string | null
+    cashAllowed?: boolean
   }>({ loading: false, cost: 0, distance: 0, withinRange: false, error: null })
   const [deliveryConfirmed, setDeliveryConfirmed] = useState(false)
 
   // Reset delivery quote when address changes
   useEffect(() => {
     if (deliveryQuote.cost > 0 || deliveryQuote.error) {
-      setDeliveryQuote({ loading: false, cost: 0, quoteToken: null, distance: 0, withinRange: false, error: null })
+      setDeliveryQuote({ loading: false, cost: 0, quoteToken: null, cashAllowed: true, distance: 0, withinRange: false, error: null })
       setDeliveryConfirmed(false)
     }
   }, [deliveryAddress])
@@ -267,7 +268,7 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
         ), { duration: Infinity, className: 'dark:bg-zinc-900 dark:text-white bg-white text-zinc-900 border border-zinc-200 dark:border-zinc-700' })
         return
       }
-      setDeliveryQuote({ loading: false, cost: data.cost, quoteToken: data.quoteToken ?? null, distance: data.distance, withinRange: true, error: null })
+      setDeliveryQuote({ loading: false, cost: data.cost, quoteToken: data.quoteToken ?? null, cashAllowed: data.cashAllowed !== false, distance: data.distance, withinRange: true, error: null })
       setDeliveryConfirmed(true)
       toast.success('Costo de envío calculado')
     } catch {
@@ -820,6 +821,7 @@ async function handleSubmit(e: React.FormEvent) {
           loading: false,
           cost: data.deliveryQuote.cost,
           quoteToken: data.deliveryQuote.quoteToken ?? null,
+          cashAllowed: data.deliveryQuote.cashAllowed !== false,
           distance: data.deliveryQuote.distance,
           withinRange: true,
           error: null,

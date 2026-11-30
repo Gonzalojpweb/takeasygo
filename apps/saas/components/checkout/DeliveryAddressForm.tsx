@@ -81,6 +81,7 @@ export default function DeliveryAddressForm() {
           loading: false,
           cost: data.cost,
           quoteToken: data.quoteToken ?? null,
+          cashAllowed: data.cashAllowed !== false,
           distance: data.distance,
           withinRange: true,
           error: null,

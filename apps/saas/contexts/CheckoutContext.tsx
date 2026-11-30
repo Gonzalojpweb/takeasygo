@@ -33,6 +33,8 @@ export interface DeliveryQuote {
   cost: number
   /** Cotización firmada: el pedido cobra exactamente este envío. */
   quoteToken?: string | null
+  /** false = este envío no se puede pagar en efectivo (envío tercerizado). */
+  cashAllowed?: boolean
   distance: number
   withinRange: boolean
   error: string | null
@@ -730,10 +732,17 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
   useEffect(() => {
     const s = stateRef.current
     if (s.deliveryQuote.cost > 0 || s.deliveryQuote.error) {
-      dispatch({ type: 'SET_DELIVERY_QUOTE', quote: { loading: false, cost: 0, quoteToken: null, distance: 0, withinRange: false, error: null } })
+      dispatch({ type: 'SET_DELIVERY_QUOTE', quote: { loading: false, cost: 0, quoteToken: null, cashAllowed: true, distance: 0, withinRange: false, error: null } })
       dispatch({ type: 'SET_DELIVERY_CONFIRMED', confirmed: false })
     }
   }, [state.deliveryAddress])
+
+  // Envío tercerizado sin efectivo: si ya estaba elegido, se deselecciona.
+  useEffect(() => {
+    if (state.deliveryMode && state.deliveryQuote.cashAllowed === false && state.selectedPaymentMethod === 'cash') {
+      dispatch({ type: 'SET_PAYMENT_METHOD', method: null })
+    }
+  }, [state.deliveryMode, state.deliveryQuote.cashAllowed, state.selectedPaymentMethod])
 
   const steps = stepsMap[state.mode === 'delivery' ? 'delivery' : 'takeaway'] || stepsMap.takeaway
 
