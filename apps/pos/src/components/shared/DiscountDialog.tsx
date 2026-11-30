@@ -117,11 +117,18 @@ export function DiscountDialog({ target, base, hasDiscount, busy, allowFinal = f
 
   return (
     <div className="customer-modal-overlay approval-overlay" role="dialog" aria-modal="true" aria-labelledby="discount-title">
-      <div className="customer-modal approval-modal void-modal">
+      <div className="customer-modal approval-modal void-modal adjust-modal">
         <div className="approval-body">
-          <Percent size={28} className="approval-icon" aria-hidden />
-          <div id="discount-title" className="approval-title">Descuento — {target}</div>
+          <div className="adjust-modal-head">
+            <Percent size={26} className="approval-icon" aria-hidden />
+            <div id="discount-title" className="approval-title">Descuento — {target}</div>
+          </div>
 
+          {/* 30/11/2026: dos columnas en pantallas anchas (lo que se completa |
+              resultado y botones). En una sola columna de 440 px el modal
+              necesitaba scroll en una notebook. */}
+          <div className="adjust-modal-cols">
+          <div className="adjust-modal-main">
           <div className="discount-kind" role="radiogroup" aria-label="Tipo de descuento">
             {modes.map((m) => (
               <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} className={`note-chip${mode === m.id ? " active" : ""}`} onClick={() => setMode(m.id)}>
@@ -184,7 +191,9 @@ export function DiscountDialog({ target, base, hasDiscount, busy, allowFinal = f
             onChange={(e) => setNote(e.target.value)}
           />
           <p className="discount-hint">¿Falta un producto? Quitalo de la cuenta en vez de descontarlo: así vuelve al stock.</p>
+          </div>
 
+          <div className="adjust-modal-side">
           <div className="discount-preview" aria-live="polite">
             <span>{formatCurrency(base)}</span>
             <span className="text-error">− {formatCurrency(off)}</span>
@@ -214,6 +223,8 @@ export function DiscountDialog({ target, base, hasDiscount, busy, allowFinal = f
             <button type="button" className="btn btn-primary" disabled={!valid || busy} onClick={confirm}>
               {busy ? "Aplicando…" : mode === "final" && finalCents !== null && off > 0 ? `Cobrar ${formatCurrency(finalCents)}` : `Descontar ${formatCurrency(off)}`}
             </button>
+          </div>
+          </div>
           </div>
         </div>
       </div>

@@ -77,10 +77,16 @@ export function PriceAdjustDialog({ target, mode, current, quantity = 1, hasAdju
   const before = mode === "unit" ? current * quantity : current
   return (
     <div className="customer-modal-overlay approval-overlay" role="dialog" aria-modal="true" aria-labelledby="price-adjust-title">
-      <div className="customer-modal approval-modal void-modal">
+      <div className="customer-modal approval-modal void-modal adjust-modal">
         <div className="approval-body">
-          <Tags size={28} className="approval-icon" aria-hidden />
-          <div id="price-adjust-title" className="approval-title">Cobrar otro precio — {target}</div>
+          <div className="adjust-modal-head">
+            <Tags size={26} className="approval-icon" aria-hidden />
+            <div id="price-adjust-title" className="approval-title">Cobrar otro precio — {target}</div>
+          </div>
+
+          {/* 30/11/2026: dos columnas en pantallas anchas (ver DiscountDialog). */}
+          <div className="adjust-modal-cols">
+          <div className="adjust-modal-main">
 
           <input
             className="search-input discount-amount"
@@ -131,6 +137,9 @@ export function PriceAdjustDialog({ target, mode, current, quantity = 1, hasAdju
             onChange={(e) => setNote(e.target.value)}
           />
 
+          </div>
+
+          <div className="adjust-modal-side">
           <div className="discount-preview" aria-live="polite">
             <span>{formatCurrency(before)}</span>
             <span>+ {formatCurrency(extra)}</span>
@@ -153,6 +162,8 @@ export function PriceAdjustDialog({ target, mode, current, quantity = 1, hasAdju
             <button type="button" className="btn btn-primary" disabled={!valid || busy} onClick={confirm}>
               {busy ? "Aplicando…" : `Cobrar ${formatCurrency(before + extra)}`}
             </button>
+          </div>
+          </div>
           </div>
         </div>
       </div>
