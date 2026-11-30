@@ -5465,3 +5465,60 @@ button, [role="button"], a.btn, input, select, textarea, label { touch-action: m
   .context-panel:has(.order-item-card.is-editing) .order-panel-footer,
   .context-panel:has(.order-item-card.is-editing) .ctx-dock { display: none; }
 }
+
+/* ========================================================================
+   30/11/2026 — Ajustes de la UX táctil v2 (devolución del dueño en notebook)
+   ------------------------------------------------------------------------
+   · Al esconder el Context Panel en Revisión y Cobro, el contenido seguía con
+     su ancho máximo fijo (~1100 px) y quedaba una columna angosta con blanco
+     a los costados. Ahora usa el ancho que liberó el panel.
+   · Cobro «muy pegado»: más aire entre tarjetas y adentro de cada una cuando
+     hay espacio.
+   · Modales de Descuento y Otro precio: más anchos y en dos columnas (lo que
+     se completa | resultado y botones). En 440 px necesitaban scroll.
+   ======================================================================== */
+
+/* — 1. Revisión y Cobro usan el ancho libre — */
+.ros-app.panel-hidden .review {
+  max-width: 1680px;
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 30%, 460px);
+  gap: var(--sp-6);
+  padding: var(--sp-5) var(--sp-6);
+}
+.ros-app.panel-hidden .checkout-scene-inner { max-width: 1680px; padding-left: var(--sp-6); padding-right: var(--sp-6); }
+
+/* — 2. Cobro con aire — */
+.checkout--fit { gap: var(--sp-4); }
+.checkout--fit .checkout-grid { gap: var(--sp-4); }
+.checkout-col { gap: var(--sp-4); }
+@container checkout (min-width: 1000px) {
+  .checkout--fit .checkout-grid { gap: var(--sp-5); grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .checkout-col { gap: var(--sp-5); }
+  .checkout--fit .checkout-section { padding: var(--sp-4) var(--sp-5); gap: var(--sp-3); }
+  .checkout--fit .checkout-head { padding: var(--sp-4) var(--sp-5); }
+  .checkout-foot-actions { gap: var(--sp-4); }
+  .checkout--fit .checkout-foot { gap: var(--sp-4); }
+}
+
+/* — 3. Modales de Descuento y Otro precio — */
+.adjust-modal { width: min(860px, calc(100vw - 32px)); container: adjust-modal / inline-size; }
+.adjust-modal .approval-body { align-items: stretch; text-align: left; gap: var(--sp-4); padding: var(--sp-5) var(--sp-6); }
+.adjust-modal-head { display: flex; align-items: center; justify-content: center; gap: var(--sp-3); }
+.adjust-modal-head .approval-title { margin: 0; }
+.adjust-modal-cols { display: flex; flex-direction: column; gap: var(--sp-4); width: 100%; }
+.adjust-modal-main, .adjust-modal-side { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.adjust-modal .discount-kind { justify-content: flex-start; flex-wrap: wrap; }
+.adjust-modal .discount-hint { text-align: left; }
+.adjust-modal .discount-reasons { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.adjust-modal .void-reason { min-height: 44px; }
+.adjust-modal .discount-preview { flex-wrap: wrap; justify-content: space-between; padding: var(--sp-3) var(--sp-4); border-radius: 14px; background: var(--surface-secondary); }
+.adjust-modal .discount-preview strong { font-size: 1.4286rem; }
+.adjust-modal .void-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--sp-2); }
+.adjust-modal .void-actions > .btn-ghost { grid-column: 1 / -1; margin-right: 0 !important; }
+.adjust-modal .void-actions .btn { min-height: 52px; white-space: normal; line-height: 1.2; }
+@container adjust-modal (min-width: 640px) {
+  .adjust-modal-cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
+  .adjust-modal-side { position: sticky; top: 0; padding-left: var(--sp-5); border-left: 1px solid var(--border); }
+  .adjust-modal .void-actions { grid-template-columns: minmax(0, 1fr); }
+  .adjust-modal .void-actions .btn-primary { order: -1; }
+}
