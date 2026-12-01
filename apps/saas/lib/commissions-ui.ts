@@ -125,7 +125,7 @@ export function alertCopy(a: {
     const total = a.overdue.cents + a.pending.cents
     return {
       title: `Tenés comisiones vencidas: ${pesos(a.overdue.cents)}`,
-      body: `${a.overdue.weeks === 1 ? 'Una semana cerrada quedó' : `${a.overdue.weeks} semanas cerradas quedaron`} sin pagar.${a.pending.cents > 0 ? ` Con la semana pendiente, el total a pagar es ${pesos(total)}.` : ''} Revisá el detalle de cada pedido y pagá por MercadoPago en un minuto. Se agradece el pago para avanzar.`,
+      body: `${a.overdue.weeks === 1 ? 'Una semana cerrada quedó' : `${a.overdue.weeks} semanas cerradas quedaron`} sin pagar.${a.pending.cents > 0 ? ` Con la semana pendiente, el total a pagar es ${pesos(total)}.` : ''} Revisá el detalle de cada pedido y pagá por MercadoPago en un minuto. Recorda que tu buen historial de pago. Te permite habilitar los deliverys con RapiBoy y con transferencia como medios de Pago. Aguardamos tu pago.`,
     }
   }
   if (a.level === 'pendiente') {
