@@ -118,7 +118,7 @@ export function alertCopy(a: {
   if (a.transferLock?.locked) {
     return {
       title: `Transferencias desactivadas: tenés ${pesos(a.transferLock.overdueCents)} de comisiones vencidas`,
-      body: `Lo vencido supera el tope de ${pesos(a.transferLock.thresholdCents)}. Hasta que lo pagues, tus clientes no pueden pagarte por transferencia (ni delivery ni take away): pueden pagar con MercadoPago. Apenas se acredita el pago, las transferencias se vuelven a habilitar solas. Se agradece el pago para avanzar.`,
+      body: `Lo vencido supera el tope de ${pesos(a.transferLock.thresholdCents)}. Hasta que lo pagues, tus clientes no pueden pagarte por transferencia (ni delivery ni take away): podes pagar con MercadoPago. Apenas se acredita el pago, las transferencias se vuelven a habilitar solas. Recorda que tu buen historial de pago. Te permite habilitar los deliverys con RapiBoy y con transferencia como medios de Pago. Aguardamos tu pago.`,
     }
   }
   if (a.level === 'vencida') {
