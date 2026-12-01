@@ -3,7 +3,8 @@ import Tenant from '@/models/Tenant'
 import Order from '@/models/Order'
 import WeeklyCommissionStatement from '@/models/WeeklyCommissionStatement'
 import SystemAnnouncement from '@/models/SystemAnnouncement'
-import { syncWeeklyStatements, loadTransferLock } from '@/lib/commission-weeks'
+import { commissionableFilter, loadTransferLock, syncWeeklyStatements, TRANSFER_LOCK_THRESHOLD_CENTS, weekBounds, weekKeyOf } from '@/lib/commission-weeks'
+import { addDaysToDateStr, DEFAULT_TIMEZONE, getDayAndMidnightInTimezone, getLocalDayAndMinutes, getTodayStrInTimezone } from '@/lib/restaurant-time'
 import { NextRequest, NextResponse } from 'next/server'
 
 const CRON_SECRET = process.env.CRON_SECRET
@@ -11,8 +12,10 @@ const CRON_SECRET = process.env.CRON_SECRET
 /**
  * Cron de notificación semanal de comisiones.
  * Corre lunes y martes a las 09:00 UTC (06:00 ART).
- * - Lunes: se comienza a notificar la liquidación disponible y se recuerda que el martes es el día de pago (y que a las 00:00 se pausan transferencias si supera el límite).
- * - Martes (día de pago): se bloquea a las 00:00 si supera el umbral de $5.000 y se notifica que superó el límite. Se agradece el pago para avanzar.
+ * - Lunes: comienza a notificar la liquidación disponible y recuerda que el martes
+ *   es el día de pago (a las 00:00 se pausan transferencias si supera $5.000).
+ * - Martes (día de pago): sincroniza estados (vencida desde martes 00:00 local)
+ *   y notifica que es el día de pago o que ya superó el límite y están pausadas.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -24,82 +27,78 @@ export async function GET(request: NextRequest) {
     await connectDB()
 
     const now = new Date()
-
-    // Calcular semana anterior (lunes a domingo)
-    const dayOfWeek = now.getUTCDay() // 0=Sun, 1=Mon, 2=Tue
-    const daysSinceMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1
-    const thisMonday = new Date(Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate() - daysSinceMonday,
-      0, 0, 0, 0
-    ))
-    const lastWeekStart = new Date(thisMonday.getTime() - 7 * 24 * 60 * 60 * 1000)
-    const lastWeekEnd = new Date(thisMonday.getTime() - 1000)
+    const defaultDayOfWeek = getLocalDayAndMinutes(now, DEFAULT_TIMEZONE).day // 0=Sun, 1=Mon, 2=Tue
 
     // Ejecutar lunes (1) y martes (2)
-    if (dayOfWeek !== 1 && dayOfWeek !== 2) {
-      return NextResponse.json({ success: true, skipped: true, reason: 'Not Monday or Tuesday', dayOfWeek })
+    if (defaultDayOfWeek !== 1 && defaultDayOfWeek !== 2) {
+      return NextResponse.json({ success: true, skipped: true, reason: 'Not Monday or Tuesday', dayOfWeek: defaultDayOfWeek })
     }
-
-    const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0))
 
     const tenants = await Tenant.find({ isActive: true })
       .select('slug name timezone')
-      .lean()
+      .lean<Array<{ _id: import('mongoose').Types.ObjectId; slug: string; name: string; timezone?: string | null }>>()
 
     let notified = 0
     let skipped = 0
     let failedClose = 0
+    let lastWeekStartIso: string | null = null
+    let lastWeekEndIso: string | null = null
 
     for (const tenant of tenants) {
-      // Sincronizar statements para que el status y vencimiento estén actualizados
+      const tz = tenant.timezone || DEFAULT_TIMEZONE
+      const dayOfWeek = getLocalDayAndMinutes(now, tz).day
+      if (dayOfWeek !== 1 && dayOfWeek !== 2) {
+        skipped++
+        continue
+      }
+
+      const previousKey = addDaysToDateStr(weekKeyOf(now, tz), -7)
+      const { weekStart, weekEnd } = weekBounds(previousKey, tz)
+      lastWeekStartIso ??= weekStart.toISOString()
+      lastWeekEndIso ??= new Date(weekEnd.getTime() - 1000).toISOString()
+
+      const startOfToday = getDayAndMidnightInTimezone(getTodayStrInTimezone(tz, now), tz).date
+
+      // Sincronizar statements para que el status y vencimiento (martes 00:00 local) estén actualizados
       try {
-        await syncWeeklyStatements(tenant._id, { now, tz: (tenant as any).timezone || undefined })
+        await syncWeeklyStatements(tenant._id, { now, tz })
       } catch (e) {
         console.error('[Cron:weekly-commission-notify] error syncWeeklyStatements tenant', tenant.slug, e)
       }
 
-      // Buscar statement de la semana anterior
+      // Buscar statement de la semana anterior (en timezone del comercio, igual que syncWeeklyStatements)
       const statement = await WeeklyCommissionStatement.findOne({
         tenantId: tenant._id,
-        weekStart: lastWeekStart,
+        weekStart,
       }).lean()
 
       if (!statement) {
-        // No hay statement: ¿hubo órdenes transfer la semana pasada?
-        const transferOrders = await Order.countDocuments({
-          tenantId: tenant._id,
-          'payment.method': 'transfer',
-          'payment.status': { $ne: 'cancelled' },
-          'statusTimestamps.confirmedAt': { $gte: lastWeekStart, $lte: lastWeekEnd },
-        })
+        // No hay statement: ¿hubo órdenes con comisión manual la semana pasada?
+        const manualOrders = await Order.countDocuments(
+          commissionableFilter(tenant._id, { createdAt: { $gte: weekStart, $lt: weekEnd } }),
+        )
 
-        if (transferOrders > 0) {
+        if (manualOrders > 0) {
           console.error(
             `[Cron:weekly-commission-notify] ALERTA: Tenant ${tenant.name} (${tenant._id}) ` +
-            `tuvo ${transferOrders} órdenes transfer confirmadas la semana pasada ` +
-            `(${lastWeekStart.toISOString()} — ${lastWeekEnd.toISOString()}), ` +
-            `pero NO existe WeeklyCommissionStatement. El cierre del lunes falló.`
+            `tuvo ${manualOrders} órdenes con comisión la semana pasada ` +
+            `(${weekStart.toISOString()} — ${weekEnd.toISOString()}), ` +
+            `pero NO existe WeeklyCommissionStatement. El cierre falló.`
           )
           failedClose++
         }
-        skipped++
-        continue
       }
 
-      // Si el statement ya está pagado, no notificar
-      if (statement.status === 'pagado') {
-        skipped++
-        continue
-      }
+      const lockInfo = await loadTransferLock(tenant._id, tz)
+      const isLocked = lockInfo.locked
+      const hasUnpaidLastWeek = !!statement && statement.status !== 'pagado'
 
-      // Calcular semanas anteriores pendientes
+      // Calcular semanas anteriores pendientes (distintas a la de la semana pasada)
       const vencidos = await WeeklyCommissionStatement.aggregate([
         {
           $match: {
             tenantId: tenant._id,
-            weekStart: { $lt: lastWeekStart },
+            weekStart: { $lt: weekStart },
             status: { $in: ['pendiente', 'vencido'] },
           },
         },
@@ -112,36 +111,53 @@ export async function GET(request: NextRequest) {
       ])
 
       const countVencido = vencidos[0]?.countVencido || 0
-      const lockInfo = await loadTransferLock(tenant._id, (tenant as any).timezone || undefined)
-      const isLocked = lockInfo.locked
 
-      // Fechas para display
-      const fmt = (d: Date) => `${d.getUTCDate()}/${d.getUTCMonth() + 1}/${d.getUTCFullYear()}`
-      const semanaLabel = `${fmt(statement.weekStart)} — ${fmt(statement.weekEnd)}`
+      // Si no hay saldo sin pagar de la semana pasada, ni semanas anteriores pendientes, ni bloqueo activo: skip
+      if (!hasUnpaidLastWeek && countVencido === 0 && !isLocked) {
+        skipped++
+        continue
+      }
+
+      // Fechas para display en hora local de Argentina/comercio
+      const fmt = (d: Date) =>
+        d.toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric', year: 'numeric', timeZone: tz })
+      const semanaLabel = statement
+        ? `${fmt(statement.weekStart)} — ${fmt(statement.weekEnd)}`
+        : `${fmt(weekStart)} — ${fmt(new Date(weekEnd.getTime() - 1000))}`
 
       const isTuesday = dayOfWeek === 2
       const title = isTuesday
         ? `Día de pago de comisiones — ${tenant.name}`
         : `Liquidación semanal disponible — ${tenant.name}`
 
-      // Contenido adaptado: Lunes notifica disponibilidad y aviso de vencimiento martes 00:00; Martes notifica día de pago y bloqueo si superó límite
+      const thresholdPesos = `$${(TRANSFER_LOCK_THRESHOLD_CENTS / 100).toLocaleString('es-AR')}`
+
       let content = `<p>Hola <b>${tenant.name}</b>,</p>`
 
       if (isTuesday) {
-        if (isLocked || statement.amount > 500_000 || countVencido > 0) {
-          content += `<p style="color:#dc2626;">⚠ <b>Hoy martes es el día de pago.</b> Tus comisiones pendientes superaron el límite de $5.000, por lo que los pagos por transferencia se encuentran pausados hasta regularizar el saldo.</p>`
+        if (isLocked) {
+          content += `<p style="color:#dc2626;">⚠ <b>Hoy martes es el día de pago.</b> Tus comisiones vencidas superaron el límite de ${thresholdPesos}, por lo que los pagos por transferencia se encuentran pausados hasta regularizar el saldo.</p>`
         } else {
           content += `<p><b>Hoy martes es el día de pago</b> de tu liquidación semanal de comisiones (${semanaLabel}).</p>`
+          if (countVencido > 0) {
+            content += `<p style="color:#dc2626;">⚠ Tenés <b>${countVencido} semana(s) anterior(es)</b> de comisiones sin pagar.</p>`
+          }
         }
         content += `<p>Se agradece el pago para avanzar y continuar recibiendo pedidos por transferencia con total normalidad.</p>`
         content += `<p>Ingresá a tu panel para ver el monto exacto y pagar por Mercado Pago en un minuto. Apenas se acredita, las transferencias se habilitan solas.</p>`
         content += `<p><a href="/${tenant.slug}/admin/commissions" style="display:inline-block;margin-top:8px;padding:8px 16px;background:#6366f1;color:#fff;border-radius:8px;text-decoration:none;font-weight:700;font-size:13px;">Pagar comisiones</a></p>`
       } else {
-        content += `<p>Tu cierre semanal de comisiones por transferencias (${semanaLabel}) ya está disponible.</p>`
+        if (hasUnpaidLastWeek) {
+          content += `<p>Tu cierre semanal de comisiones (${semanaLabel}) ya está disponible.</p>`
+        }
         if (countVencido > 0) {
           content += `<p style="color:#dc2626;">⚠ Tenés <b>${countVencido} semana(s) anterior(es)</b> de comisiones sin pagar.</p>`
         }
-        content += `<p><b>El día de pago es mañana martes.</b> Recordá que el mismo martes a las 00:00 se pausan los pagos por transferencia si el saldo supera los $5.000.</p>`
+        if (isLocked) {
+          content += `<p style="color:#dc2626;">⚠ Tus comisiones vencidas superan el límite de ${thresholdPesos}, por lo que los pagos por transferencia se encuentran pausados hasta regularizar el saldo.</p>`
+        } else {
+          content += `<p><b>El día de pago es mañana martes.</b> Recordá que el mismo martes a las 00:00 se pausan los pagos por transferencia si el saldo vencido supera los ${thresholdPesos}.</p>`
+        }
         content += `<p>Se agradece el pago para avanzar y continuar operando con normalidad.</p>`
         content += `<p>Ingresá a tu panel para ver el monto exacto y pagar por Mercado Pago en un minuto.</p>`
         content += `<p><a href="/${tenant.slug}/admin/commissions" style="display:inline-block;margin-top:8px;padding:8px 16px;background:#6366f1;color:#fff;border-radius:8px;text-decoration:none;font-weight:700;font-size:13px;">Ver mis comisiones</a></p>`
@@ -180,8 +196,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       timestamp: now.toISOString(),
-      lastWeekStart: lastWeekStart.toISOString(),
-      lastWeekEnd: lastWeekEnd.toISOString(),
+      lastWeekStart: lastWeekStartIso,
+      lastWeekEnd: lastWeekEndIso,
       notified,
       skipped,
       failedClose,
@@ -193,7 +209,5 @@ export async function GET(request: NextRequest) {
       { error: 'Error ejecutando cron job', details: String(error) },
       { status: 500 }
     )
-  }
-}
   }
 }

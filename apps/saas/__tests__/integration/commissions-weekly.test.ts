@@ -55,9 +55,9 @@ import { POST as webhook } from '@/app/api/webhooks/mercadopago/commission/route
 import { SUPERADMIN_DB_FIELDS, superAdminSession } from '../fixtures/superadmin-session'
 
 const SLUG = 'com-sem'
-// Martes 20/10/2026 12:00 ART (día de pago). Semanas: 19/10 (en curso),
-// 12/10 (cerró el lunes, se paga hoy: pendiente), 05/10 (vencida).
-const NOW = new Date('2026-10-20T15:00:00Z')
+// Lunes 19/10/2026 12:00 ART (día de cierre y notificación; vence martes 20/10 00:00 ART).
+// Semanas: 19/10 (en curso), 12/10 (cerró el lunes: pendiente), 05/10 (vencida).
+const NOW = new Date('2026-10-19T15:00:00Z')
 let tenant: any
 let other: any
 
@@ -355,36 +355,31 @@ describe('permisos y validaciones', () => {
 })
 
 
-describe('calendario: cierra el lunes, se paga el martes, vencida desde el miércoles', () => {
-  it('el aviso en pantalla arranca el martes y, si no paga, sigue hasta que paga o el superadmin la marca cobrada', async () => {
+describe('calendario: cierra el lunes, notifica desde el lunes, bloquea y vence el martes 00:00', () => {
+  it('el aviso en pantalla arranca el lunes, vence el martes 00:00 y sigue hasta que paga o el superadmin la marca cobrada', async () => {
     const thisWeek = await order('2026-10-14T15:00:00Z', 25_000) // semana del 12/10
     const nextWeek = await order('2026-10-19T12:00:00Z', 9_000) // lunes 19/10 09:00 ART: semana siguiente
     const at = async (iso: string) => summarizeAlerts(await loadCommissionWeeks(tenant._id, { now: new Date(iso) }))
 
-    // Lunes 19/10 10:00 ART: la semana cerró → pendiente. Barra sí, golpe en pantalla todavía no.
+    // Lunes 19/10 10:00 ART: la semana cerró → pendiente y empieza a notificar ese mismo lunes.
     const monday = await at('2026-10-19T13:00:00Z')
-    expect(monday).toMatchObject({ level: 'pendiente', pending: { cents: 25_000, notifyFrom: '2026-10-20T03:00:00.000Z' } })
-    expect(shouldPopup('pendiente', 25_000, null, Date.parse('2026-10-19T13:00:00Z'), monday.pending.notifyFrom)).toBe(false)
+    expect(monday).toMatchObject({ level: 'pendiente', pending: { cents: 25_000, notifyFrom: '2026-10-19T03:00:00.000Z' } })
+    expect(shouldPopup('pendiente', 25_000, null, Date.parse('2026-10-19T13:00:00Z'), monday.pending.notifyFrom)).toBe(true)
+    // Lunes 23:59 ART: todavía pendiente.
+    expect((await at('2026-10-20T02:59:00Z')).level).toBe('pendiente')
 
-    // Martes 20/10 (día de pago) 09:00 ART: aparece el aviso.
-    const tuesday = await at('2026-10-20T12:00:00Z')
-    expect(tuesday.level).toBe('pendiente')
-    expect(shouldPopup('pendiente', 25_000, null, Date.parse('2026-10-20T12:00:00Z'), tuesday.pending.notifyFrom)).toBe(true)
-    // Martes 23:59 ART: todavía en plazo.
-    expect((await at('2026-10-21T02:59:00Z')).level).toBe('pendiente')
-
-    // Miércoles 21/10 00:00 ART sin pagar: vencida. Avisa ya y se repite cada 2 h.
-    const wednesday = await at('2026-10-21T03:00:00Z')
-    expect(wednesday).toMatchObject({ level: 'vencida', overdue: { cents: 25_000, weeks: 1 } })
-    const t = Date.parse('2026-10-21T03:00:00Z')
-    const shown = { level: 'pendiente' as const, cents: 25_000, at: Date.parse('2026-10-20T12:00:00Z') }
+    // Martes 20/10 00:00 ART (día de pago) sin pagar: vencida. Avisa ya y se repite cada 2 h.
+    const tuesday = await at('2026-10-20T03:00:00Z')
+    expect(tuesday).toMatchObject({ level: 'vencida', overdue: { cents: 25_000, weeks: 1 } })
+    const t = Date.parse('2026-10-20T03:00:00Z')
+    const shown = { level: 'pendiente' as const, cents: 25_000, at: Date.parse('2026-10-19T13:00:00Z') }
     expect(shouldPopup('vencida', 25_000, shown, t)).toBe(true) // pasó a vencida: avisa enseguida
     const last = { level: 'vencida' as const, cents: 25_000, at: t }
     expect(shouldPopup('vencida', 25_000, last, t + 3_600_000)).toBe(false)
     expect(shouldPopup('vencida', 25_000, last, t + 2 * 3_600_000)).toBe(true)
 
     // Una semana después sigue vencida (no se "olvida"). Para entonces también
-    // venció la semana del 19/10 (su martes de pago fue el 27/10): 25.000 + 9.000.
+    // venció la semana del 19/10 (martes 27/10 00:00): 25.000 + 9.000.
     const later = await loadCommissionWeeks(tenant._id, { now: new Date('2026-10-29T15:00:00Z') })
     expect(later.find((w) => w.key === '2026-10-12')?.status).toBe('vencida')
     expect(summarizeAlerts(later).overdue).toMatchObject({ cents: 34_000, weeks: 2 })
@@ -403,7 +398,7 @@ describe('calendario: cierra el lunes, se paga el martes, vencida desde el miér
 
     // Se terminó el aviso de esa semana; la semana siguiente sigue su propio curso.
     const after = await at('2026-10-29T15:00:00Z')
-    expect(after.overdue.cents).toBe(9_000) // solo el pedido de la semana del 19/10 (venció el 28/10)
+    expect(after.overdue.cents).toBe(9_000) // solo el pedido de la semana del 19/10 (venció el 27/10 00:00)
     const settledWeek = (await loadCommissionWeeks(tenant._id, { now: new Date('2026-10-29T15:00:00Z') })).find((w) => w.key === '2026-10-12')
     expect(settledWeek?.status).toBe('pagada')
     expect((await WeeklyCommissionStatement.findById(stmt._id).lean())?.status).toBe('pagado')

@@ -23,6 +23,8 @@ vi.mock('@/lib/mongoose', () => ({ connectDB: vi.fn().mockResolvedValue(undefine
 import Tenant from '@/models/Tenant'
 import User from '@/models/User'
 import Order from '@/models/Order'
+import SystemAnnouncement from '@/models/SystemAnnouncement'
+import WeeklyCommissionStatement from '@/models/WeeklyCommissionStatement'
 import CommissionPaymentIntent from '@/models/CommissionPaymentIntent'
 import { auth } from '@/lib/auth'
 import { TRANSFER_LOCK_THRESHOLD_CENTS, isTransferLocked, loadCommissionWeeks, loadTransferLock, summarizeAlerts } from '@/lib/commission-weeks'
@@ -35,9 +37,10 @@ import { POST as createOrder } from '@/app/api/[tenant]/orders/route'
 import { SUPERADMIN_DB_FIELDS, superAdminSession } from '../fixtures/superadmin-session'
 
 const SLUG = 'lock-tr'
-// Martes 20/10/2026 12:00 ART (día de pago). Semanas:
-//   05/10 → vencida · 12/10 → pendiente (se paga hoy) · 19/10 → en curso
-const NOW = new Date('2026-10-20T15:00:00Z')
+// Lunes 19/10/2026 12:00 ART (notificación; vence martes 20/10 00:00 ART). Semanas:
+//   05/10 → vencida · 12/10 → pendiente (cerró el lunes, vence martes 00:00) · 19/10 → en curso
+const MONDAY_NOW = new Date('2026-10-19T15:00:00Z')
+const NOW = new Date('2026-10-20T15:00:00Z') // Martes 20/10 12:00 ART (ya venció 12/10 a las 00:00)
 const VENCIDA = new Date('2026-10-07T15:00:00Z')
 const PENDIENTE = new Date('2026-10-14T15:00:00Z')
 const EN_CURSO = new Date('2026-10-20T12:00:00Z')
@@ -96,9 +99,10 @@ describe('tope de deuda vencida', () => {
   })
 
   it('lo pendiente y la semana en curso NO bloquean, aunque la suma pase el tope', async () => {
-    await order(VENCIDA, 490_000) // $4.900 vencidos
-    await order(PENDIENTE, 300_000)
-    await order(EN_CURSO, 300_000)
+    vi.setSystemTime(MONDAY_NOW)
+    await order(VENCIDA, 490_000) // $4.900 vencidos (semana 05/10)
+    await order(PENDIENTE, 300_000) // semana 12/10 → pendiente el lunes
+    await order(new Date('2026-10-19T12:00:00Z'), 300_000) // semana 19/10 → en curso
     const alerts = summarizeAlerts(await loadCommissionWeeks(tenant._id))
     expect(alerts.overdue.cents).toBe(490_000)
     expect(alerts.transferLock).toEqual({ locked: false, overdueCents: 490_000, thresholdCents: 500_000 })
@@ -110,10 +114,11 @@ describe('tope de deuda vencida', () => {
     expect(summarizeAlerts(await loadCommissionWeeks(tenant._id)).transferLock).toEqual({ locked: true, overdueCents: 500_001, thresholdCents: 500_000 })
   })
 
-  it('una semana pendiente que no se paga el martes pasa a vencida y ahí bloquea', async () => {
+  it('una semana pendiente que no se paga el lunes pasa a vencida el martes 00:00 y ahí bloquea', async () => {
+    vi.setSystemTime(MONDAY_NOW)
     await order(PENDIENTE, 600_000)
-    expect((await loadTransferLock(tenant._id)).locked).toBe(false) // martes: todavía en plazo
-    vi.setSystemTime(new Date('2026-10-21T03:00:00Z')) // miércoles 00:00 ART
+    expect((await loadTransferLock(tenant._id)).locked).toBe(false) // lunes: todavía pendiente
+    vi.setSystemTime(new Date('2026-10-20T03:00:00Z')) // martes 00:00 ART (día de pago)
     expect((await loadTransferLock(tenant._id)).locked).toBe(true)
   })
 })
@@ -206,5 +211,44 @@ describe('aviso del panel', () => {
     expect(copy?.title).toContain('vencidas')
     expect(copy?.body).toContain('MercadoPago')
     expect(copy?.body).toContain('se vuelven a habilitar solas')
+  })
+})
+
+describe('cron weekly-commission-notify', () => {
+  it('lunes notifica liquidación; martes 00:00 marca vencida y notifica bloqueo > $5.000', async () => {
+    process.env.CRON_SECRET = 'test-cron-secret'
+    const { GET: notifyCron } = await import('@/app/api/cron/weekly-commission-notify/route')
+    const runCron = () =>
+      notifyCron(
+        new NextRequest('http://localhost/api/cron/weekly-commission-notify', {
+          headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+        }),
+      )
+
+    await order(PENDIENTE, 600_000)
+
+    // Lunes 19/10 06:00 ART (09:00 UTC): avisa que el día de pago es mañana martes
+    vi.setSystemTime(new Date('2026-10-19T09:00:00Z'))
+    const mondayRes = await (await runCron()).json()
+    expect(mondayRes).toMatchObject({ success: true, notified: 1, failedClose: 0 })
+    const mondayStmt = await WeeklyCommissionStatement.findOne({ tenantId: tenant._id }).lean()
+    expect(mondayStmt?.status).toBe('pendiente')
+    const mondayAnn = await SystemAnnouncement.findOne({ targetTenantIds: tenant._id }).lean()
+    expect(mondayAnn?.title).toContain('Liquidación semanal disponible')
+    expect(mondayAnn?.content).toContain('mañana martes')
+
+    // Martes 20/10 06:00 ART (09:00 UTC): ya venció a las 00:00 ART → bloquea y notifica
+    vi.setSystemTime(new Date('2026-10-20T09:00:00Z'))
+    const tuesdayRes = await (await runCron()).json()
+    expect(tuesdayRes).toMatchObject({ success: true, notified: 1, failedClose: 0 })
+    const tuesdayStmt = await WeeklyCommissionStatement.findOne({ tenantId: tenant._id }).lean()
+    expect(tuesdayStmt?.status).toBe('vencido')
+    const tuesdayAnn = await SystemAnnouncement.findOne({
+      targetTenantIds: tenant._id,
+      title: `Día de pago de comisiones — ${'Pizzería'}`,
+    }).lean()
+    expect(tuesdayAnn?.content).toContain('superaron el límite')
+    expect(tuesdayAnn?.content).toContain('Se agradece el pago para avanzar')
+    expect((await loadTransferLock(tenant._id)).locked).toBe(true)
   })
 })
