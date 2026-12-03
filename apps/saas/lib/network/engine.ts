@@ -319,17 +319,38 @@ export async function redeemBenefit(input: RedeemInput, now = new Date()): Promi
     throw new BenefitError(400, 'wrong_code', 'Código vencido o incorrecto: pedile al cliente que muestre el QR de nuevo')
   }
 
+  return applyRedemption(benefit, { tenantId: input.tenantId, purchaseTotalCents, saleRef, requestId, actorName: input.actorName, dryRun: input.dryRun === true, step }, now)
+}
+
+interface ApplyContext {
+  tenantId: string
+  purchaseTotalCents: number
+  saleRef: string
+  requestId: string | null
+  actorName: string
+  dryRun: boolean
+  /** Paso del QR dinámico (canje en persona); null en el canje online. */
+  step: number | null
+}
+
+/**
+ * Aplica un canje ya validado (QR en persona o cuenta del cliente online):
+ * descuento, cupo de la campaña, transición única del beneficio y movimiento
+ * de comisión en el libro. Misma regla para todos los canales.
+ */
+async function applyRedemption(benefit: any, ctx: ApplyContext, now: Date): Promise<RedeemResult> {
+  const { purchaseTotalCents } = ctx
   const discountCents = computeBenefitDiscount({ benefit: benefit.benefit, minPurchaseCents: benefit.benefit.minPurchaseCents ?? 0 }, purchaseTotalCents)
   if (discountCents <= 0) {
     const min = benefit.benefit.minPurchaseCents ?? 0
     throw new BenefitError(400, 'min_purchase', min > 0 ? `La compra mínima para este beneficio es $${(min / 100).toLocaleString('es-AR')}` : 'El beneficio no aplica a esta compra')
   }
   const discountedTotalCents = purchaseTotalCents - discountCents
-  const agreements = await NetworkAgreement.find({ receiverTenantId: input.tenantId }).lean<any[]>()
+  const agreements = await NetworkAgreement.find({ receiverTenantId: ctx.tenantId }).lean<any[]>()
   const agreement = resolveAgreement(agreements, { at: now, relationId: benefit.relationId, campaignId: benefit.campaignId })
   const commissionCents = agreement ? computeNetworkCommission(agreement, { purchaseTotalCents, discountedTotalCents }) : 0
   const preview: RedeemResult = { dryRun: true, title: benefit.title, purchaseTotalCents, discountCents, discountedTotalCents, commissionCents, ledgerId: null }
-  if (input.dryRun) return preview
+  if (ctx.dryRun) return preview
 
   // Cupo de la campaña (atómico).
   const campaign = await NetworkCampaign.findById(benefit.campaignId).select('maxRedemptions').lean<{ maxRedemptions: number | null }>()
@@ -341,7 +362,7 @@ export async function redeemBenefit(input: RedeemInput, now = new Date()): Promi
   // Un solo canje (atómico).
   const taken = await NetworkBenefit.findOneAndUpdate(
     { _id: benefit._id, status: 'issued' },
-    { $set: { status: 'redeemed', redeemedAt: now, lastStep: step, redemptionRequestId: requestId } },
+    { $set: { status: 'redeemed', redeemedAt: now, ...(ctx.step !== null ? { lastStep: ctx.step } : {}), redemptionRequestId: ctx.requestId } },
     { new: true },
   ).lean<any>()
   if (!taken) {
@@ -362,7 +383,7 @@ export async function redeemBenefit(input: RedeemInput, now = new Date()): Promi
       commissionPercent: agreement?.commissionPercent ?? 0, commissionBase: agreement?.commissionBase ?? 'discounted_total',
       capPerOperationCents: agreement?.capPerOperationCents ?? null,
       purchaseTotalCents, discountCents, discountedTotalCents, commissionCents,
-      saleRef, reason: '', createdBy: input.actorName,
+      saleRef: ctx.saleRef, reason: '', createdBy: ctx.actorName,
     })
   } catch (err) {
     // Sin movimiento no hay canje: se deshace para que se pueda reintentar.
@@ -380,6 +401,65 @@ export async function redeemBenefit(input: RedeemInput, now = new Date()): Promi
   } catch { /* el piloto nunca frena un canje */ }
 
   return { ...preview, dryRun: false, ledgerId: String(entry._id) }
+}
+
+// ── Canje en la tienda online del receptor (03/12/2026) ─────────────────────
+// El cliente elige su beneficio en el checkout del comercio receptor. Se valida
+// con su sesión (cuenta TGO con email verificado y dueña del beneficio) en vez
+// del QR. Misma regla de descuento, cupo y comisión que el canje en persona.
+
+/** Beneficios del cliente que se pueden usar en este comercio (checkout online). */
+export async function onlineBenefitsForCheckout(userId: string, tenantId: string, now = new Date()) {
+  const user = await requireVerifiedConsumer(userId)
+  if (!mongoose.isValidObjectId(tenantId)) return []
+  const benefits = await NetworkBenefit.find({ consumerUserId: user._id, receiverTenantId: tenantId, status: 'issued', expiresAt: { $gt: now } })
+    .sort({ expiresAt: 1 }).limit(20).select('title benefit expiresAt').lean<any[]>()
+  return benefits.map(b => ({
+    id: String(b._id), title: b.title, expiresAt: b.expiresAt,
+    type: b.benefit.type as 'percent' | 'fixed', value: b.benefit.value,
+    maxDiscountCents: b.benefit.maxDiscountCents ?? null, minPurchaseCents: b.benefit.minPurchaseCents ?? 0,
+  }))
+}
+
+/** Valida (dryRun) o confirma el canje online de un beneficio del cliente. */
+export async function redeemBenefitOnline(input: {
+  tenantId: string
+  userId: string | null | undefined
+  benefitId: unknown
+  purchaseTotalCents: number
+  saleRef: string
+  dryRun?: boolean
+}, now = new Date()): Promise<RedeemResult & { benefitId: string }> {
+  const user = await requireVerifiedConsumer(input.userId)
+  if (typeof input.benefitId !== 'string' || !mongoose.isValidObjectId(input.benefitId)) throw new BenefitError(400, 'invalid_id', 'Beneficio inválido')
+  if (!(Number.isInteger(input.purchaseTotalCents) && input.purchaseTotalCents > 0)) throw new BenefitError(400, 'invalid_amount', 'El pedido no tiene importe para aplicar el beneficio')
+  const benefit = await NetworkBenefit.findOne({ _id: input.benefitId, consumerUserId: user._id, receiverTenantId: input.tenantId }).lean<any>()
+  if (!benefit) throw new BenefitError(404, 'not_found', 'Este beneficio no es para este comercio')
+  if (benefit.status !== 'issued') throw new BenefitError(409, `status_${benefit.status}`, STATUS_MESSAGE[benefit.status as BenefitStatus] ?? 'El beneficio no está disponible')
+  if (new Date(benefit.expiresAt) < now) {
+    await NetworkBenefit.updateOne({ _id: benefit._id, status: 'issued' }, { $set: { status: 'expired' } })
+    throw new BenefitError(410, 'expired', 'El beneficio venció')
+  }
+  const result = await applyRedemption(benefit, {
+    tenantId: input.tenantId, purchaseTotalCents: input.purchaseTotalCents, saleRef: input.saleRef.slice(0, 80),
+    requestId: null, actorName: 'Tienda online', dryRun: input.dryRun === true, step: null,
+  }, now)
+  return { ...result, benefitId: String(benefit._id) }
+}
+
+/**
+ * Pedido online cancelado o sin pago: devuelve el beneficio al cliente (no hubo
+ * compra) y anula la comisión con un movimiento negativo. Idempotente; nunca tira.
+ */
+export async function restoreOnlineRedemption(order: { tenantId?: unknown; orderNumber?: string; networkBenefit?: { ledgerId?: string } | null }): Promise<void> {
+  const ledgerId = order.networkBenefit?.ledgerId
+  if (!ledgerId || !order.tenantId) return
+  try {
+    await reverseRedemption({ tenantId: String(order.tenantId), ledgerId, reason: `Pedido online ${order.orderNumber ?? ''} cancelado o sin pago`.trim(), actorName: 'Sistema', restoreBenefit: true })
+  } catch (err) {
+    if (err instanceof BenefitError && err.code === 'already_reversed') return
+    console.warn('[network/engine] no se pudo devolver el beneficio del pedido', order.orderNumber, err instanceof Error ? err.message : err)
+  }
 }
 
 /** Revierte un canje (cancelación o devolución): movimiento negativo, sin reusar el beneficio. */

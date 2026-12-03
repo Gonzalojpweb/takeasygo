@@ -37,6 +37,7 @@ import { describePromoDays, describePromoHours, isPromoActiveToday, isPromoSched
 import { applyPercent, resolveMenuDiscount, type MenuDiscountMatch } from '@/lib/menu-discounts'
 import { getBaseUrl } from '@/lib/site-url'
 import { getIdentitySession } from '@/lib/tenant-access'
+import { redeemBenefitOnline, BenefitError } from '@/lib/network/engine'
 import { validateScheduledPickupTime } from '@/lib/scheduled-orders'
 import { isServiceOpen } from '@/lib/availability'
 import { isTenantPubliclyOperational } from '@/lib/tenant-gates'
@@ -450,6 +451,9 @@ export async function POST(
 ) {
   let clubRedemptionIncremented = false
   let clubUsageIncremented = false
+  // Red de beneficios: canje online confirmado (se devuelve si el pedido falla).
+  let networkRedemption: { benefitId: string; ledgerId: string; title: string; discountCents: number } | null = null
+  let networkRollbackOrder: { tenantId: unknown; orderNumber: string } | null = null
   let activeQrPromo: any = null
   let activeClubMember: any = null
   let tenantId: any = null
@@ -1561,6 +1565,23 @@ export async function POST(
       .filter(item => !blocksOtherDiscounts(item))
       .reduce((sum, item) => sum + item.subtotal, 0)
     const paymentMethod = body.paymentMethod || 'mercadopago'
+
+    // ── Red de beneficios: validación temprana del beneficio elegido ──────
+    // Antes de cualquier descuento con efectos (cupos, reservas): si el
+    // beneficio no es del cliente, de este comercio o ya no está vigente, se
+    // rechaza acá sin dejar nada a medias. El monto se calcula más abajo.
+    const networkUserId = body.networkBenefitId ? ((await getIdentitySession())?.user?.id ?? null) : null
+    if (body.networkBenefitId) {
+      try {
+        await redeemBenefitOnline({ tenantId: String(tenant._id), userId: networkUserId, benefitId: body.networkBenefitId, purchaseTotalCents: Math.max(1, stackableSubtotal), saleRef: '', dryRun: true })
+      } catch (err) {
+        if (!(err instanceof BenefitError)) throw err
+        if (err.code !== 'min_purchase') {
+          return NextResponse.json({ error: err.message, code: `network_${err.code}` }, { status: err.status })
+        }
+      }
+    }
+
     let discountAmount = 0
     let clubDiscountApplied = false
     let qrPromoApplied = false
@@ -1889,6 +1910,23 @@ export async function POST(
       }
     }
     discountAmount += hiddenRewardDiscount
+
+    // ── Red de beneficios: descuento sobre lo que queda a pagar en productos ─
+    // Se aplica después de los demás descuentos (nunca deja el total negativo)
+    // y no toca platos con descuento de carta no acumulable. Sin envío.
+    let networkBenefitPreview: { baseCents: number; discountCents: number } | null = null
+    let networkBenefitWarning: string | null = null
+    if (body.networkBenefitId) {
+      const baseCents = Math.max(0, Math.min(stackableSubtotal, subtotal - discountAmount))
+      try {
+        const p = await redeemBenefitOnline({ tenantId: String(tenant._id), userId: networkUserId, benefitId: body.networkBenefitId, purchaseTotalCents: baseCents, saleRef: '', dryRun: true })
+        networkBenefitPreview = { baseCents, discountCents: p.discountCents }
+        discountAmount += p.discountCents
+      } catch (err) {
+        if (!(err instanceof BenefitError)) throw err
+        networkBenefitWarning = err.message // p. ej. no llega a la compra mínima después de otros descuentos
+      }
+    }
 
     // ── Upsert LoyaltyMember: solo si hay claims reales de hidden rewards ─
     // Auto-enrolamiento al Club como gancho de adquisición.
@@ -2317,6 +2355,25 @@ export async function POST(
       location.settings?.transferAccountId
     )
 
+    // ── Red de beneficios: canje confirmado (atómico: un solo uso) ─────────
+    if (body.networkBenefitId && networkBenefitPreview) {
+      try {
+        const r = await redeemBenefitOnline({ tenantId: String(tenant._id), userId: networkUserId, benefitId: body.networkBenefitId, purchaseTotalCents: networkBenefitPreview.baseCents, saleRef: orderNumber })
+        networkRedemption = { benefitId: r.benefitId, ledgerId: r.ledgerId!, title: r.title, discountCents: r.discountCents }
+        networkRollbackOrder = { tenantId: tenant._id, orderNumber }
+      } catch (err) {
+        if (!(err instanceof BenefitError)) throw err
+        // Se usó en otro pedido o la campaña se agotó en este instante.
+        if (hiddenRewardClaimIds.length > 0) {
+          await HiddenRewardClaim.updateMany(
+            { _id: { $in: hiddenRewardClaimIds }, status: 'reservado' },
+            { $set: { status: 'pendiente', reservedOrderId: null } }
+          )
+        }
+        return NextResponse.json({ error: `${err.message}. Revisá tu pedido y volvé a intentar.`, code: `network_${err.code}` }, { status: 409 })
+      }
+    }
+
     const order = await Order.create({
       tenantId: tenant._id,
       locationId: body.locationId,
@@ -2364,6 +2421,7 @@ export async function POST(
       promoCode: activeQrPromo?.code ?? null,
       promoCreatedBy: activeQrPromo?.createdBy ?? null,
       ...(hiddenRewardClaimIds.length > 0 ? { hiddenRewardClaims: hiddenRewardClaimIds } : {}),
+      ...(networkRedemption ? { networkBenefit: networkRedemption } : {}),
       ...(isDeferredBusiness ? { statusTimestamps: { confirmedAt: new Date() } } : {}),
       ...(isBusinessOrder && body.corporateAccountId ? {
         corporateAccountId: body.corporateAccountId,
@@ -2582,8 +2640,14 @@ export async function POST(
       )
     }
 
-    return NextResponse.json({ order: stripForCustomer(order) }, { status: 201 })
+    networkRollbackOrder = null // el pedido existe: el beneficio ya es parte de él
+    return NextResponse.json({ order: stripForCustomer(order), ...(networkBenefitWarning ? { networkBenefitWarning } : {}) }, { status: 201 })
   } catch (error) {
+    // Red de beneficios: el pedido no se creó → el cliente recupera su beneficio.
+    if (networkRedemption && networkRollbackOrder) {
+      const { restoreOnlineRedemption } = await import('@/lib/network/engine')
+      await restoreOnlineRedemption({ ...networkRollbackOrder, networkBenefit: networkRedemption })
+    }
     // Rollback club redemption if usedCount was incremented but something failed after
     if (clubRedemptionIncremented && activeQrPromo?._id) {
       QrPromo.updateOne({ _id: activeQrPromo._id }, { $inc: { usedCount: -1 } }).catch(() => {})

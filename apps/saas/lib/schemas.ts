@@ -109,6 +109,8 @@ export const createOrderSchema = z.object({
   notes: z.string().max(500).trim().default(''),
   mode: z.enum(['takeaway', 'dine-in', 'business', 'delivery']),
   clientToken: z.string().uuid().optional().nullable(),
+  /** Red de beneficios (03/12/2026): beneficio del cliente a canjear en este comercio. */
+  networkBenefitId: z.string().regex(/^[a-f0-9]{24}$/i).optional().nullable(),
   joinClub: z.boolean().optional().default(false),
   orderTiming: z.enum(['immediate', 'scheduled']).optional().default('immediate'),
   scheduledPickupAt: z.string().datetime().optional(),

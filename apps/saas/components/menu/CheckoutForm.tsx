@@ -31,6 +31,7 @@ import {
 import { evaluateRewardRedemption } from '@takeasygo/business'
 import { formatDeliveryTimeRange } from '@/lib/delivery-time'
 import OfferChannelNotice, { useOfferChannelConflicts } from './OfferChannelNotice'
+import { computeBenefitDiscount } from '@/lib/network/rules'
 import type { SalesChannel } from '@/lib/sales-channels'
 
 const RETRY_SECONDS = 180
@@ -109,6 +110,22 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
   const router = useRouter()
   const { data: session } = useSession()
   const feedback = useFeedback()
+  // Red de beneficios (03/12/2026): beneficios del cliente para usar en este comercio.
+  const [networkBenefits, setNetworkBenefits] = useState<Array<{ id: string; title: string; expiresAt: string; type: 'percent' | 'fixed'; value: number; maxDiscountCents: number | null; minPurchaseCents: number }>>([])
+  const [networkBenefitId, setNetworkBenefitId] = useState<string | null>(null)
+  useEffect(() => {
+    if (!session?.user) return
+    let cancelled = false
+    fetch(`/api/user/network/benefits?tenant=${encodeURIComponent(tenantSlug)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then((data: { benefits?: typeof networkBenefits } | null) => {
+        if (cancelled || !data?.benefits?.length) return
+        setNetworkBenefits(data.benefits)
+        setNetworkBenefitId(data.benefits[0].id) // el que vence primero, ya elegido
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [session?.user, tenantSlug])
   const [cart, setCart] = useState<CartItem[]>([])
   const [upsellHints, setUpsellHints] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
@@ -568,6 +585,15 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
   const qrDiscount = activeQrPromo ? Math.floor(qrEligibleSubtotal * (activeQrPromo.discountPercentage / 100)) : 0
   const discountAmount = qrDiscount + hiddenRewardDiscount
 
+  // Beneficio de la red: sobre lo que queda en productos acumulables, después
+  // de los demás descuentos y sin envío (misma cuenta que el server).
+  const selectedNetworkBenefit = networkBenefits.find(b => b.id === networkBenefitId) ?? null
+  const stackableCartSubtotal = stackableCart.reduce((sum, i) => sum + i.price * i.quantity, 0)
+  const networkBase = Math.max(0, Math.min(stackableCartSubtotal, subtotal - discountAmount))
+  const networkDiscount = selectedNetworkBenefit
+    ? computeBenefitDiscount({ benefit: { type: selectedNetworkBenefit.type, value: selectedNetworkBenefit.value, maxDiscountCents: selectedNetworkBenefit.maxDiscountCents }, minPurchaseCents: selectedNetworkBenefit.minPurchaseCents }, networkBase)
+    : 0
+
   // Premios en el carrito: el carrito es la única fuente de verdad de qué se canjea.
   const rewardLines = getRewardLines(cart)
   const rewardStoreItems = rewardLines
@@ -699,7 +725,7 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
 
   // Un solo «Envío» para el cliente, igual en todos los medios de pago.
   const deliveryCost = deliveryMode && deliveryQuote.withinRange ? deliveryQuote.cost : 0
-  const baseTotal = Math.max(0, subtotal - discountAmount) + deliveryCost
+  const baseTotal = Math.max(0, subtotal - discountAmount - networkDiscount) + deliveryCost
   const activeTotalFees = selectedPaymentMethod
     ? (paymentTotalFees[selectedPaymentMethod] ?? 0)
     : 0
@@ -744,6 +770,7 @@ async function handleSubmit(e: React.FormEvent) {
         mode: deliveryMode ? 'delivery' : mode,
         notes: form.notes,
         clientToken: localStorage.getItem('tgo-client-token') ?? undefined,
+        ...(selectedNetworkBenefit && networkDiscount > 0 ? { networkBenefitId: selectedNetworkBenefit.id } : {}),
         joinClub: joinClub && loyaltyConfig?.enabled,
         qrPromoApplied: !!activeQrPromo,
         promoSlug: activeQrPromo?.promoSlug ?? undefined,
@@ -840,8 +867,9 @@ async function handleSubmit(e: React.FormEvent) {
       } catch {}
       throw new Error(errMsg)
     }
-    const { order } = await orderRes.json()
+    const { order, networkBenefitWarning } = await orderRes.json()
     lastOrder = order
+    if (networkBenefitWarning) toast.warning(`No se aplicó tu beneficio: ${networkBenefitWarning}`)
 
     if (rewardNeedsAdvance) {
       captureRewardAdvanceAccepted(missingPoints)
@@ -1625,6 +1653,42 @@ async function handleSubmit(e: React.FormEvent) {
             </div>
           )}
 
+          {/* Beneficio de la red (03/12/2026) */}
+          {networkBenefits.length > 0 && (
+            <div className="mb-4 rounded-2xl border border-orange-200 bg-orange-50/60 p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Gift size={16} className="text-[#f74211]" />
+                <p className="text-sm font-bold text-zinc-900">
+                  {networkBenefits.length === 1 ? 'Tenés un beneficio para usar acá' : `Tenés ${networkBenefits.length} beneficios para usar acá`}
+                </p>
+              </div>
+              <div className="space-y-2">
+                {networkBenefits.map(b => {
+                  const d = computeBenefitDiscount({ benefit: { type: b.type, value: b.value, maxDiscountCents: b.maxDiscountCents }, minPurchaseCents: b.minPurchaseCents }, networkBase)
+                  const checked = networkBenefitId === b.id
+                  return (
+                    <label key={b.id} className={cn('flex items-center gap-3 rounded-xl border bg-white px-3 py-2.5 cursor-pointer', checked ? 'border-[#f74211]' : 'border-zinc-200')}>
+                      <input type="radio" name="network-benefit" checked={checked} onChange={() => setNetworkBenefitId(b.id)} className="accent-[#f74211]" />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-semibold text-zinc-900">{b.title}</span>
+                        <span className="block text-xs text-zinc-500">
+                          {d > 0
+                            ? `Te ahorrás $${toPesos(d).toLocaleString('es-AR')}`
+                            : b.minPurchaseCents > 0 ? `Compra mínima $${toPesos(b.minPurchaseCents).toLocaleString('es-AR')}` : 'No aplica a este pedido'}
+                          {' · vence el '}{new Date(b.expiresAt).toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })}
+                        </span>
+                      </span>
+                    </label>
+                  )
+                })}
+                <label className={cn('flex items-center gap-3 rounded-xl border bg-white px-3 py-2.5 cursor-pointer', networkBenefitId === null ? 'border-zinc-400' : 'border-zinc-200')}>
+                  <input type="radio" name="network-benefit" checked={networkBenefitId === null} onChange={() => setNetworkBenefitId(null)} />
+                  <span className="text-sm text-zinc-700">Guardarlo para otra compra</span>
+                </label>
+              </div>
+            </div>
+          )}
+
           {/* Resumen de precios */}
           <div className="pt-4 border-t border-zinc-100 space-y-2 mb-6">
             <div className="flex justify-between text-sm text-zinc-500">
@@ -1638,6 +1702,12 @@ async function handleSubmit(e: React.FormEvent) {
                   {activeQrPromo.checkoutDiscountLabel || 'Descuento QR'} ({activeQrPromo.discountPercentage}%)
                 </span>
                 <span>-${toPesos(qrDiscount).toLocaleString('es-AR')}</span>
+              </div>
+            )}
+            {networkDiscount > 0 && selectedNetworkBenefit && (
+              <div className="flex justify-between text-sm text-[#f74211] font-semibold">
+                <span className="flex items-center gap-1"><Gift size={12} /> {selectedNetworkBenefit.title}</span>
+                <span>-${toPesos(networkDiscount).toLocaleString('es-AR')}</span>
               </div>
             )}
             {hiddenRewardClaims.length > 0 && (() => {

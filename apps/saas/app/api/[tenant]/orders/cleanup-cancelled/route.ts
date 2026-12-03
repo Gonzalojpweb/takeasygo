@@ -50,7 +50,7 @@ export async function POST(
     tenantId: tenant._id,
     status: 'cancelled',
     updatedAt: { $lt: cutoffDate },
-    rewardItems: { $exists: true, $ne: [] },
+    $or: [{ rewardItems: { $exists: true, $ne: [] } }, { 'networkBenefit.ledgerId': { $exists: true } }],
     ...scopeFilter,
   }).lean()
 

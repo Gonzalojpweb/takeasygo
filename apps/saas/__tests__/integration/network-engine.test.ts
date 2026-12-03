@@ -24,6 +24,7 @@ import { addMember, updateMember, createRelation, createCampaign, createAgreemen
 import {
   issueBenefitsForOrder, claimBenefit, listConsumerBenefits, currentBenefitCode, redeemBenefit, reverseRedemption,
   receiverRedemptions, setNetworkConsent, engineBenefitForTracking, networkLedgerTotals, BenefitError, __resetEngineCacheForTests,
+  onlineBenefitsForCheckout, redeemBenefitOnline, restoreOnlineRedemption,
 } from '@/lib/network/engine'
 import { benefitCode } from '@/lib/network/benefit-code'
 import { POST as redeemPost } from '@/app/api/[tenant]/network/redeem/route'
@@ -197,5 +198,45 @@ describe('ruta de canje', () => {
     const ok = await redeemPost(req('helado'), { params: Promise.resolve({ tenant: 'helado' }) })
     expect(ok.status).toBe(200)
     expect((await ok.json()).discountCents).toBe(150_000)
+  })
+})
+
+// 03/12/2026: canje en la tienda online del receptor (con la sesión del cliente).
+describe('canje online', () => {
+  it('lista solo lo usable en ese comercio, canjea una vez y la cancelación lo devuelve', async () => {
+    const ana = await consumer('ana.online@t.test')
+    await issueBenefitsForOrder(order(keke, ana.email))
+    const [b] = await onlineBenefitsForCheckout(String(ana._id), String(helado._id))
+    expect(b).toMatchObject({ title: '15% en helados', type: 'percent', value: 15, minPurchaseCents: 500_000 })
+    expect(await onlineBenefitsForCheckout(String(ana._id), String(keke._id))).toEqual([])
+
+    const preview = await redeemBenefitOnline({ tenantId: String(helado._id), userId: String(ana._id), benefitId: b.id, purchaseTotalCents: 1_000_000, saleRef: '', dryRun: true })
+    expect(preview).toMatchObject({ dryRun: true, discountCents: 150_000, commissionCents: 42_500 })
+    expect(await NetworkLedgerEntry.countDocuments()).toBe(0)
+
+    const r = await redeemBenefitOnline({ tenantId: String(helado._id), userId: String(ana._id), benefitId: b.id, purchaseTotalCents: 1_000_000, saleRef: 'HEL-0001' })
+    expect(r.ledgerId).toBeTruthy()
+    expect((await NetworkBenefit.findById(b.id).lean() as any).status).toBe('redeemed')
+    await expect(redeemBenefitOnline({ tenantId: String(helado._id), userId: String(ana._id), benefitId: b.id, purchaseTotalCents: 1_000_000, saleRef: 'HEL-0002' }))
+      .rejects.toMatchObject({ code: 'status_redeemed' })
+
+    // Pedido cancelado o sin pago: vuelve a estar disponible (idempotente).
+    const o = { tenantId: helado._id, orderNumber: 'HEL-0001', networkBenefit: { ledgerId: r.ledgerId! } }
+    await restoreOnlineRedemption(o)
+    await restoreOnlineRedemption(o)
+    expect((await NetworkBenefit.findById(b.id).lean() as any).status).toBe('issued')
+    const totals = await NetworkLedgerEntry.aggregate([{ $group: { _id: null, c: { $sum: '$commissionCents' } } }])
+    expect(totals[0].c).toBe(0)
+  })
+
+  it('otro cliente, sin sesión o con compra menor al mínimo: no canjea', async () => {
+    const ana = await consumer('ana.min@t.test')
+    const otro = await consumer('otro@t.test')
+    await issueBenefitsForOrder(order(keke, ana.email))
+    const [b] = await onlineBenefitsForCheckout(String(ana._id), String(helado._id))
+    await expect(redeemBenefitOnline({ tenantId: String(helado._id), userId: String(otro._id), benefitId: b.id, purchaseTotalCents: 1_000_000, saleRef: '' })).rejects.toMatchObject({ code: 'not_found' })
+    await expect(redeemBenefitOnline({ tenantId: String(helado._id), userId: null, benefitId: b.id, purchaseTotalCents: 1_000_000, saleRef: '' })).rejects.toMatchObject({ code: 'unauthenticated' })
+    await expect(redeemBenefitOnline({ tenantId: String(helado._id), userId: String(ana._id), benefitId: b.id, purchaseTotalCents: 100_000, saleRef: '' })).rejects.toMatchObject({ code: 'min_purchase' })
+    expect((await NetworkBenefit.findById(b.id).lean() as any).status).toBe('issued')
   })
 })

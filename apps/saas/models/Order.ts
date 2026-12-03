@@ -349,6 +349,11 @@ export interface IOrder extends Document {
   unattendedAlertAt?: Date | null
   /** IDs de claims de hidden reward aplicados a esta orden */
   hiddenRewardClaims?: any[]
+  /**
+   * Red de beneficios (03/12/2026): beneficio canjeado en la tienda online del
+   * comercio receptor. Si el pedido se cancela o no se paga, se devuelve.
+   */
+  networkBenefit?: { benefitId: string; ledgerId: string; title: string; discountCents: number } | null
   promoSlug: string | null
   promoCode: string | null
   promoCreatedBy: 'superadmin' | 'admin' | null
@@ -943,6 +948,17 @@ const OrderSchema = new Schema(
     hiddenRewardClaims: {
       type: [{ type: Schema.Types.ObjectId, ref: 'HiddenRewardClaim' }],
       default: [],
+    },
+    networkBenefit: {
+      type: {
+        _id: false,
+        benefitId: { type: String, required: true },
+        ledgerId: { type: String, required: true },
+        title: { type: String, default: '' },
+        /** @storedAs cents */
+        discountCents: { type: Number, default: 0, min: 0 },
+      },
+      default: undefined,
     },
     promoSlug: {
       type: String,

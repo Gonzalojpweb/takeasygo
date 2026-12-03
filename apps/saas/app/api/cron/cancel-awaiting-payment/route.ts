@@ -68,7 +68,8 @@ export async function GET(request: NextRequest) {
     if (candidateIds.length > 0) {
       const ordersWithRewards = await Order.find({
         _id: { $in: candidateIds },
-        'rewardItems.0': { $exists: true },
+        // Premios del Club o beneficio de la red canjeado online (03/12/2026).
+        $or: [{ 'rewardItems.0': { $exists: true } }, { 'networkBenefit.ledgerId': { $exists: true } }],
       })
       if (ordersWithRewards.length > 0) {
         const tenantIds = [...new Set(ordersWithRewards.map((o: any) => String(o.tenantId)))]

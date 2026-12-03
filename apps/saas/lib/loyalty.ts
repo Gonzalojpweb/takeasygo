@@ -249,6 +249,13 @@ export async function processRewardDeduction(
  * - If points were already deducted (rewardDeductionProcessed), restores them
  */
 export async function revertRewardRedemptions(order: any, tenant: any, session?: mongoose.ClientSession) {
+  // Red de beneficios (03/12/2026): el beneficio canjeado online vuelve al
+  // cliente cuando el pedido se cancela o no se paga. Todos los caminos de
+  // cancelación pasan por acá. Nunca tira.
+  if (order?.networkBenefit?.ledgerId) {
+    const { restoreOnlineRedemption } = await import('@/lib/network/engine')
+    await restoreOnlineRedemption(order)
+  }
   if (!order.rewardItems || order.rewardItems.length === 0) return
 
   const storeItemIds = order.rewardItems.map((r: any) => r.storeItemId).filter(Boolean)
