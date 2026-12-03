@@ -22,6 +22,12 @@ export async function POST(
     const authError = await requireAdminRole(request, tenant._id.toString())
     if (authError) return authError
 
+    // Cobro automático (rama automatico): el plan lo gestiona TakeasyGO desde el
+    // superadmin. Este flujo viejo crearía una segunda suscripción y cobraría dos veces.
+    if ((tenant as any).billing?.autoCharge === true) {
+      return NextResponse.json({ error: 'Tu plan se cobra automáticamente y lo gestiona TakeasyGO. Para cambiarlo, escribinos.' }, { status: 409 })
+    }
+
     const body = await request.json()
     const { targetPlan } = body as { targetPlan: BillablePlan }
 

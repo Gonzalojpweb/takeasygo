@@ -26,6 +26,15 @@ interface BillingView {
   }
   nextDueAt: string | null
   planReferenceAmount: number | null
+  authorization: {
+    status: string | null
+    payerEmail: string | null
+    chargeDay: number | null
+    amountCents: number | null
+    authorizedAt: string | null
+    needsReauth: boolean
+    lastSyncError: string | null
+  }
   charges: Array<{ cycleKey: string; dueAt: string; amountCents: number; status: string; reminderSentAt: string | null; paidAt: string | null }>
 }
 
@@ -38,6 +47,14 @@ const STATUS_LABEL: Record<string, string> = {
   failed: 'Sin cobrar',
   paid_manual: 'Cobrado a mano',
   cancelled: 'Anulado',
+}
+
+const AUTH_LABEL: Record<string, { text: string; tone: string }> = {
+  none: { text: 'Sin autorizar: el comercio todavía no autorizó en Mercado Pago', tone: 'text-muted-foreground' },
+  pending: { text: 'Link creado: falta que el comercio confirme en Mercado Pago', tone: 'text-amber-600' },
+  authorized: { text: 'Autorizado: Mercado Pago cobra solo cada mes', tone: 'text-emerald-600' },
+  paused: { text: 'Pausado en Mercado Pago', tone: 'text-amber-600' },
+  cancelled: { text: 'Cancelado', tone: 'text-red-600' },
 }
 
 const DAYS = Array.from({ length: 28 }, (_, i) => i + 1)
@@ -172,7 +189,7 @@ export default function TenantBillingPanel({ tenantId }: { tenantId: string }) {
             <span className="block font-semibold">Cobro automático del plan</span>
             <span className="block text-xs text-muted-foreground">
               Avisa al comercio 24 h antes (mail y panel), cobra el día elegido y, si no se puede cobrar, pausa la tienda a las 48 h.
-              Hoy solo manda el aviso: el cobro y la pausa se suman en las próximas etapas.
+              El comercio lo autoriza una vez desde Facturación. La pausa por falta de pago se suma en la próxima etapa.
             </span>
           </span>
           <Switch on={autoCharge} onChange={setAutoCharge} label="Cobro automático del plan" />
@@ -207,6 +224,27 @@ export default function TenantBillingPanel({ tenantId }: { tenantId: string }) {
             </span>
           </div>
         </div>
+
+        {data.billing.autoCharge && (() => {
+          const a = data.authorization
+          const label = a.needsReauth
+            ? { text: 'Cambió el día de cobro: el comercio tiene que volver a autorizar (ya se le avisó)', tone: 'text-amber-600' }
+            : AUTH_LABEL[a.status ?? 'none'] ?? AUTH_LABEL.none
+          return (
+            <div className="space-y-1 rounded-xl border p-4 text-sm">
+              <p className="font-semibold">Autorización en Mercado Pago</p>
+              <p className={label.tone}>{label.text}</p>
+              {a.payerEmail && <p className="text-xs text-muted-foreground">Cuenta que paga: {a.payerEmail}{a.authorizedAt ? ` · autorizó el ${fmtDate(a.authorizedAt)}` : ''}</p>}
+              {a.status === 'authorized' && a.chargeDay && a.amountCents != null && (
+                <p className="text-xs text-muted-foreground">En Mercado Pago: día {a.chargeDay} · {pesos(a.amountCents)}</p>
+              )}
+              {a.lastSyncError && <p className="text-xs text-red-600">Último error con Mercado Pago: {a.lastSyncError}</p>}
+              <p className="text-xs text-muted-foreground">
+                El comercio autoriza desde Facturación en su panel. Si cambiás el monto se actualiza solo; si cambiás el día, tiene que volver a autorizar.
+              </p>
+            </div>
+          )
+        })()}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">

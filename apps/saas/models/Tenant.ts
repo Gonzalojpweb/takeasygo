@@ -126,6 +126,26 @@ export interface ITenant extends Document {
       enabledAt: Date | null
       enabledBy: string | null
     }
+    /**
+     * Suscripción de Mercado Pago del cobro automático (etapa 2). Distinta de
+     * `subscription` (flujo viejo de cambio de plan). external_reference
+     * «billing:<tenantId>».
+     */
+    mpSubscription?: {
+      preapprovalId: string | null
+      /** pending = creada, falta que el comercio autorice en el link. */
+      status: 'pending' | 'authorized' | 'paused' | 'cancelled' | null
+      payerEmail: string | null
+      /** Día con el que se autorizó. Si el superadmin lo cambia, hay que volver a autorizar. */
+      chargeDay: number | null
+      /** Monto vigente en Mercado Pago. @storedAs cents */
+      amountCents: number | null
+      authorizedAt: Date | null
+      /** true = el superadmin cambió el día (o se canceló): el comercio tiene que volver a autorizar. */
+      needsReauth: boolean
+      lastSyncError: string | null
+      updatedAt: Date | null
+    }
     updatedAt: Date | null
     updatedBy: string | null
   }
@@ -648,6 +668,17 @@ const TenantSchema = new Schema<ITenant>(
         maxPercent: { type: Number, default: 30, min: 1, max: 100 },
         enabledAt: { type: Date, default: null },
         enabledBy: { type: String, default: null },
+      },
+      mpSubscription: {
+        preapprovalId: { type: String, default: null },
+        status: { type: String, enum: ['pending', 'authorized', 'paused', 'cancelled', null], default: null },
+        payerEmail: { type: String, default: null },
+        chargeDay: { type: Number, default: null },
+        amountCents: { type: Number, default: null },
+        authorizedAt: { type: Date, default: null },
+        needsReauth: { type: Boolean, default: false },
+        lastSyncError: { type: String, default: null },
+        updatedAt: { type: Date, default: null },
       },
       updatedAt: { type: Date, default: null },
       updatedBy: { type: String, default: null },

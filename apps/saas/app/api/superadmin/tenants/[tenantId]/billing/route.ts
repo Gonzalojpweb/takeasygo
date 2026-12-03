@@ -9,6 +9,7 @@ import { logAudit } from '@/lib/audit'
 import { BILLING_CONFIG, type BillablePlan } from '@/lib/billing-config'
 import { COMPENSATION_DEFAULT_MAX_PERCENT, nextDueAt, sanitizeBillingInput } from '@/lib/billing/schedule'
 import { ensureUpcomingCharge } from '@/lib/billing/reminders'
+import { syncBillingSubscription } from '@/lib/billing/subscription'
 
 // ============================================================================
 // /api/superadmin/tenants/[tenantId]/billing — cobro automático del comercio
@@ -30,6 +31,7 @@ interface BillingDoc {
   compensation?: { enabled?: boolean; maxPercent?: number; enabledAt?: Date | null; enabledBy?: string | null }
   updatedAt?: Date | null
   updatedBy?: string | null
+  mpSubscription?: { status?: string | null; payerEmail?: string | null; chargeDay?: number | null; amountCents?: number | null; authorizedAt?: Date | null; needsReauth?: boolean; lastSyncError?: string | null }
 }
 
 interface TenantBillingLean {
@@ -64,7 +66,17 @@ async function view(tenantId: string) {
     .lean<Array<{ cycleKey: string; dueAt: Date; amountCents: number; status: string; reminderSentAt: Date | null; paidAt: Date | null }>>()
   const billing = normalize(tenant.billing)
   const planPrice = BILLING_CONFIG[tenant.plan as BillablePlan]
+  const sub = tenant.billing?.mpSubscription
   return {
+    authorization: {
+      status: sub?.status ?? null,
+      payerEmail: sub?.payerEmail ?? null,
+      chargeDay: sub?.chargeDay ?? null,
+      amountCents: sub?.amountCents ?? null,
+      authorizedAt: sub?.authorizedAt ? new Date(sub.authorizedAt).toISOString() : null,
+      needsReauth: sub?.needsReauth === true,
+      lastSyncError: sub?.lastSyncError ?? null,
+    },
     tenant: { id: String(tenant._id), name: tenant.name, slug: tenant.slug, plan: tenant.plan },
     billing,
     nextDueAt: billing.chargeDay ? nextDueAt(billing.chargeDay).toISOString() : null,
@@ -146,6 +158,10 @@ export async function PUT(request: NextRequest, { params }: Params) {
       { $set: { status: 'cancelled' } },
     )
   }
+
+  // Lleva Mercado Pago a lo que quedó: cancela si se apagó, pide reautorizar si
+  // cambió el día, actualiza el monto si cambió. No tira (anota el error).
+  await syncBillingSubscription(before._id)
 
   await logAudit({
     tenantId,

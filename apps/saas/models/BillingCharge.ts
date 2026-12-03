@@ -37,6 +37,11 @@ export interface IBillingCharge extends Document {
   /** Pagos de Mercado Pago asociados (authorized_payments / payments). */
   mpPaymentIds: string[]
   paidAt: Date | null
+  /** Primer rechazo informado por Mercado Pago: desde acá corren las 48 h de gracia (etapa 3). */
+  failedAt: Date | null
+  /** Último estado del pago según Mercado Pago (approved, rejected, …) y su detalle. */
+  lastPaymentStatus: string | null
+  lastStatusDetail: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -51,6 +56,9 @@ const BillingChargeSchema = new Schema<IBillingCharge>(
     reminderSentAt: { type: Date, default: null },
     mpPaymentIds: { type: [String], default: [] },
     paidAt: { type: Date, default: null },
+    failedAt: { type: Date, default: null },
+    lastPaymentStatus: { type: String, default: null },
+    lastStatusDetail: { type: String, default: null },
   },
   { timestamps: true },
 )
