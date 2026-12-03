@@ -159,7 +159,31 @@ Al aprobarse el pago (webhook), la tienda se **reactiva sola** y se avisa.
 | **4** | Validación de **todas** las cuentas de Mercado Pago + semáforo en superadmin | — |
 | **5** | Cobro automático de comisiones: compensación en el split (5a) y Wallet Connect (5b, si Mercado Pago lo habilita) | 4 y 0 |
 
-## 5. Decisiones que necesito
+## 5. Decisiones del dueño (03/12/2026)
+
+1. **Validar todas las cuentas = cobro en cascada.** Si un comercio tiene, por ejemplo, 4 cuentas de Mercado Pago y en una no hay saldo, se intenta con la siguiente, hasta cobrar de cualquiera de las activas.
+   - Con débito directo, **solo Wallet Connect** lo permite: una vinculación por cuenta y se intenta en orden. Una suscripción de Mercado Pago se cobra a un único medio de pago.
+   - **Sin trámite con Mercado Pago (lo que se hace primero):** si la suscripción no se pudo cobrar, durante la gracia lo adeudado se **compensa en las ventas con Mercado Pago de cualquiera de sus cuentas activas** (y el admin tiene «Pagar ahora»). Si se salda, no se pausa.
+   - Wallet Connect (débito en cascada de verdad) queda como etapa aparte, para cuando se pueda hacer el alta. **No es bloqueante.**
+2. **Gracia antes de pausar: 48 h.**
+3. **Comisiones por compensación**, con **tope por venta** (qué parte de cada venta puede ir a la deuda). Propuesto: **30 %**, configurable en el superadmin. *Pendiente que el dueño confirme el porcentaje.*
+4. **Monto mensual y día de cobro: los carga el superadmin por comercio.**
+5. **POS: se bloquea en el próximo cierre de caja, nunca con mesas abiertas**, y se avisa **por mail al admin del comercio**.
+6. **Comercios actuales:** a medida que el superadmin les fija el día, él mismo los acompaña a reautorizar. No hay reautorización masiva.
+7. **Consulta a Mercado Pago: no hace falta para empezar.** Lo del día de cobro (`billing_day` / `start_date`) se valida con credenciales de prueba. Solo Wallet Connect requiere el alta.
+
+### Etapas ajustadas (reemplazan la tabla de la sección 4)
+| Etapa | Qué |
+|---|---|
+| 0 | Pruebas con credenciales de prueba: día de cobro en suscripción sin plan, cambio de monto, webhook de cobros |
+| 1 | Superadmin: día, monto, tope de compensación y cobro automático por comercio + `BillingCharge` + aviso 24 h (mail, panel, push) |
+| 2 | Suscripción con el día elegido + webhook `subscription_authorized_payment` + historial |
+| 3 | Si falla el cobro: compensación en las ventas de **todas** las cuentas activas durante 48 h → si no se salda, **pausa** (tienda cerrada, admin en «Reactivá tu cuenta», POS al próximo cierre de caja + mail al admin) → se reactiva sola al pagar |
+| 4 | Validación de todas las cuentas de Mercado Pago (split vigente, misma cuenta) + semáforo en el superadmin |
+| 5 | Comisiones de transferencia por compensación en el split (tope por venta) |
+| 6 | *(Cuando haya alta con Mercado Pago)* Wallet Connect: débito en cascada entre cuentas, para suscripción y comisiones |
+
+## 5.b Preguntas originales (ya respondidas arriba)
 
 1. **«Validar todas las cuentas»**: ¿es como lo entendí en 3.3?
 2. **Gracia antes de pausar**: ¿72 h está bien?
