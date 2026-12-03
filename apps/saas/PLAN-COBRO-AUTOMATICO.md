@@ -166,7 +166,10 @@ Al aprobarse el pago (webhook), la tienda se **reactiva sola** y se avisa.
    - **Sin trámite con Mercado Pago (lo que se hace primero):** si la suscripción no se pudo cobrar, durante la gracia lo adeudado se **compensa en las ventas con Mercado Pago de cualquiera de sus cuentas activas** (y el admin tiene «Pagar ahora»). Si se salda, no se pausa.
    - Wallet Connect (débito en cascada de verdad) queda como etapa aparte, para cuando se pueda hacer el alta. **No es bloqueante.**
 2. **Gracia antes de pausar: 48 h.**
-3. **Comisiones por compensación**, con **tope por venta** (qué parte de cada venta puede ir a la deuda). Propuesto: **30 %**, configurable en el superadmin. *Pendiente que el dueño confirme el porcentaje.*
+3. **Compensación (descuento de deudas en las ventas con Mercado Pago):**
+   - **Tope: 30 % de cada venta** (confirmado). De una venta de $10.000, como máximo $3.000 van a la deuda y el comercio cobra el resto.
+   - **Se activa por comercio con un interruptor del superadmin.** Viene **apagado**: sin el interruptor encendido no se descuenta nada, ni comisiones ni suscripción. El porcentaje también queda editable ahí.
+   - Al encenderlo, el admin del comercio recibe aviso (panel + mail) y ve la sección explicativa (5.c).
 4. **Monto mensual y día de cobro: los carga el superadmin por comercio.**
 5. **POS: se bloquea en el próximo cierre de caja, nunca con mesas abiertas**, y se avisa **por mail al admin del comercio**.
 6. **Comercios actuales:** a medida que el superadmin les fija el día, él mismo los acompaña a reautorizar. No hay reautorización masiva.
@@ -182,6 +185,22 @@ Al aprobarse el pago (webhook), la tienda se **reactiva sola** y se avisa.
 | 4 | Validación de todas las cuentas de Mercado Pago (split vigente, misma cuenta) + semáforo en el superadmin |
 | 5 | Comisiones de transferencia por compensación en el split (tope por venta) |
 | 6 | *(Cuando haya alta con Mercado Pago)* Wallet Connect: débito en cascada entre cuentas, para suscripción y comisiones |
+
+## 5.c Sección «Descuentos en tus ventas» en Comisiones (admin del comercio)
+
+Se ve solo si el superadmin encendió la compensación para ese comercio. Texto simple, sin palabras técnicas (nada de «split», «marketplace_fee» ni «preapproval»), con números claros:
+
+- **Qué está pasando:** «Tenés $X pendientes con TakeasyGO (comisiones de transferencia y/o tu plan mensual). Para que no tengas que hacer el pago a mano, lo vamos descontando de a poco de tus ventas con Mercado Pago.»
+- **Por qué:** «Así tu tienda sigue funcionando sin cortes y no tenés que acordarte de pagar.»
+- **Cuánto por venta:** «De cada venta con Mercado Pago descontamos como máximo el 30 %. Ejemplo: en una venta de $10.000, hasta $3.000 van a la deuda y $7.000 te llegan a vos.»
+- **Tu cuenta, en números:**
+  - Deuda al empezar: $X
+  - Ya descontado: $Y (en N ventas)
+  - Te falta: $Z
+  - Barra de avance.
+- **Detalle venta por venta:** fecha, pedido, total de la venta, cuánto se descontó para la deuda y cuánto te llegó.
+- **Si querés terminar antes:** botón «Pagar el resto ahora» (Mercado Pago). Al pagar, se dejan de hacer descuentos.
+- **Qué pasa si no alcanza:** cuando corresponda, en lenguaje claro (comisiones: bloqueo de transferencias con más de $5.000 vencidos; plan mensual: pausa a las 48 h del cobro fallido).
 
 ## 5.b Preguntas originales (ya respondidas arriba)
 
