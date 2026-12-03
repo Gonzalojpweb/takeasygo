@@ -37,6 +37,10 @@
       "schedule": "0 8 * * 1"
     },
     {
+      "path": "/api/cron/network-settlements",
+      "schedule": "30 8 * * 1"
+    },
+    {
       "path": "/api/cron/weekly-commission-notify",
       "schedule": "0 9 * * 1,2"
     },

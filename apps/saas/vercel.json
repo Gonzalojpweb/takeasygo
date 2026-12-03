@@ -49,6 +49,10 @@
       "schedule": "0 8 * * 1"
     },
     {
+      "path": "/api/cron/network-settlements",
+      "schedule": "30 8 * * 1"
+    },
+    {
       "path": "/api/cron/weekly-group-summary",
       "schedule": "0 11 * * 1"
     },

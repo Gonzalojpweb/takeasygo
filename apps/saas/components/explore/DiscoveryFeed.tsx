@@ -19,6 +19,7 @@ import { useLocation } from './LocationContext'
 // TGO Primitives
 import { Section, LiveCityMetrics } from '@/components/tgo'
 import PullToRefresh from '@/components/tgo/PullToRefresh'
+import NetworkBenefitsBanner from './NetworkBenefitsBanner'
 
 // Components
 import Image from 'next/image'
@@ -287,6 +288,9 @@ export default function DiscoveryFeed({
           )}
         </button>
       </div>
+
+      {/* Beneficios de la red para usar (solo si tiene) */}
+      <NetworkBenefitsBanner />
 
       {/* 1. Mapa vivo — protagonista del Home estilo Waze */}
       {currentAddress && nearbyTenants.length > 0 && (

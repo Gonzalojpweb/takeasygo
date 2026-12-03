@@ -30,6 +30,7 @@ import NetworkLedgerEntry from '@/models/NetworkLedgerEntry'
 import NetworkPilotAssignment from '@/models/NetworkPilotAssignment'
 import User from '@/models/User'
 import { encrypt, safeDecrypt } from '@/lib/crypto'
+import { notifyBenefitsIssued, type IssuedBenefitNotice } from './notify'
 import { campaignAllowsEmitter, computeBenefitDiscount, computeNetworkCommission, emitBlockReason, isCampaignLive, resolveAgreement } from './rules'
 import { benefitCode, benefitPayload, hashEmail, hashToken, newBenefitRef, newBenefitSecret, parseBenefitInput, verifyBenefitCode } from './benefit-code'
 
@@ -71,7 +72,12 @@ async function consentRevoked(userId: mongoose.Types.ObjectId): Promise<boolean>
 export interface IssueResult { issued: number; pendingClaim: number }
 
 /** Emite los beneficios que corresponden a un pedido confirmado del emisor. */
-export async function issueBenefitsForOrder(order: OrderForEngine, now = new Date()): Promise<IssueResult> {
+export async function issueBenefitsForOrder(
+  order: OrderForEngine,
+  now = new Date(),
+  /** Recibe cada beneficio emitido (para el aviso por email). */
+  onIssued?: (notice: IssuedBenefitNotice) => void,
+): Promise<IssueResult> {
   const out: IssueResult = { issued: 0, pendingClaim: 0 }
   if (order.status === 'cancelled') return out
   if (!(await anyCampaignLive())) return out
@@ -138,6 +144,7 @@ export async function issueBenefitsForOrder(order: OrderForEngine, now = new Dat
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         await NetworkBenefit.create({ ...doc, ref: newBenefitRef() })
+        onIssued?.({ title: doc.title, receiverTenantId: String(doc.receiverTenantId), expiresAt: doc.expiresAt, claimToken })
         if (user) out.issued++
         else out.pendingClaim++
         break
@@ -154,7 +161,13 @@ export async function issueBenefitsForOrder(order: OrderForEngine, now = new Dat
 
 export async function issueBenefitsForOrderSafe(order: OrderForEngine): Promise<void> {
   try {
-    await issueBenefitsForOrder(order)
+    const notices: IssuedBenefitNotice[] = []
+    await issueBenefitsForOrder(order, new Date(), n => notices.push(n))
+    // Aviso al cliente por email (03/12/2026). Nunca tira.
+    if (notices.length) {
+      const email = order.customer?.email ? safeDecrypt(order.customer.email).toLowerCase().trim() : ''
+      await notifyBenefitsIssued({ email, emitterTenantId: String(order.tenantId), benefits: notices })
+    }
   } catch (err) {
     console.warn('[network/engine] no se pudieron emitir beneficios:', err instanceof Error ? err.message : err)
   }
