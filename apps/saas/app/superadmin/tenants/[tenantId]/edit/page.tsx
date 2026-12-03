@@ -6,6 +6,7 @@ import EditTenantForm from '@/components/superadmin/EditTenantForm'
 import DisplayStudioGrants from '@/components/superadmin/DisplayStudioGrants'
 import MpSplitPanel from '@/components/superadmin/MpSplitPanel'
 import CommissionRulesPanel from '@/components/superadmin/CommissionRulesPanel'
+import TenantBillingPanel from '@/components/superadmin/TenantBillingPanel'
 import ActivationPanel from '@/components/superadmin/ActivationPanel'
 import Location from '@/models/Location'
 import PlatformConfig from '@/models/PlatformConfig'
@@ -48,6 +49,7 @@ export default async function EditTenantPage({ params }: Props) {
       )}
       <MpSplitPanel tenantId={tenantId} />
       <CommissionRulesPanel tenantId={tenantId} />
+      <TenantBillingPanel tenantId={tenantId} />
       <EditTenantForm
         tenant={JSON.parse(JSON.stringify(tenant))}
         adminEmail={adminUser?.email ?? null}

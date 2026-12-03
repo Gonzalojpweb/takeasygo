@@ -104,6 +104,31 @@ export interface ITenant extends Document {
     nextBillingDate: Date | null
     lastUpdated: Date | null
   }
+  /**
+   * Cobro automático (rama automatico, 03/12/2026 — apps/saas/PLAN-COBRO-AUTOMATICO.md).
+   * Lo edita SOLO el superadmin (/api/superadmin/tenants/[id]/billing).
+   */
+  billing?: {
+    /** Día del mes en que se cobra el plan (1–28, hora de Argentina). null = sin día fijado. */
+    chargeDay: number | null
+    /** Monto mensual que se cobra. null = sin monto cargado. @storedAs cents */
+    monthlyAmountCents: number | null
+    /** Cobro automático de la suscripción encendido (avisos 24 h, cobro y pausa por falta de pago). */
+    autoCharge: boolean
+    /**
+     * Compensación: descontar deudas con TakeasyGO (comisiones de transferencia
+     * y plan impago) de las ventas con Mercado Pago del comercio. Apagada por defecto.
+     */
+    compensation: {
+      enabled: boolean
+      /** Máximo de cada venta que puede ir a la deuda. Default 30. @storedAs percent */
+      maxPercent: number
+      enabledAt: Date | null
+      enabledBy: string | null
+    }
+    updatedAt: Date | null
+    updatedBy: string | null
+  }
   // ── Transferencia bancaria ──────────────────────────────────────
   transfer: ITransferConfig
   /** Multi-account transfer — one active at a time */
@@ -612,6 +637,20 @@ const TenantSchema = new Schema<ITenant>(
       },
       nextBillingDate: { type: Date, default: null },
       lastUpdated: { type: Date, default: null },
+    },
+    // Cobro automático (03/12/2026): lo edita solo el superadmin.
+    billing: {
+      chargeDay: { type: Number, default: null, min: 1, max: 28 },
+      monthlyAmountCents: { type: Number, default: null, min: 0 },
+      autoCharge: { type: Boolean, default: false },
+      compensation: {
+        enabled: { type: Boolean, default: false },
+        maxPercent: { type: Number, default: 30, min: 1, max: 100 },
+        enabledAt: { type: Date, default: null },
+        enabledBy: { type: String, default: null },
+      },
+      updatedAt: { type: Date, default: null },
+      updatedBy: { type: String, default: null },
     },
     branding: {
       primaryColor: { type: String, default: '' },

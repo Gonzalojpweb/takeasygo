@@ -99,6 +99,10 @@
     {
       "path": "/api/cron/apply-scheduled-prices",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/billing-reminders",
+      "schedule": "5 * * * *"
     }
   ]
 }
