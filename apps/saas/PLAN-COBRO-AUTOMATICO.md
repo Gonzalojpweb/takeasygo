@@ -186,6 +186,27 @@ Al aprobarse el pago (webhook), la tienda se **reactiva sola** y se avisa.
 | 5 | Comisiones de transferencia por compensación en el split (tope por venta) |
 | 6 | *(Cuando haya alta con Mercado Pago)* Wallet Connect: débito en cascada entre cuentas, para suscripción y comisiones |
 
+## 5.d Resultados de la etapa 0 (03/12/2026, entorno de prueba)
+
+Probado contra la API real de Mercado Pago con un **vendedor de prueba** (hace de TakeasyGO) y un **comprador de prueba** (hace de comercio):
+
+| Prueba | Resultado |
+|---|---|
+| Las dos puntas tienen que ser de prueba | Sí: con las credenciales de prueba de la cuenta real falla con «Both payer and collector must be real or test users». Para probar hace falta el vendedor de prueba. |
+| Suscripción **pendiente** con día de inicio (el comercio autoriza en el link de Mercado Pago, con saldo o tarjeta) | ✅ Se crea con `init_point`. Con `start_date` = día 10 a las 12:00 ART, el primer cobro queda el **día 10**. Hasta ese día Mercado Pago pone un período sin cargo solo. |
+| Suscripción **autorizada con tarjeta** (`card_token_id`, sin link) | ✅ Queda `authorized` directo. Requiere tomar los datos de la tarjeta con el formulario seguro de Mercado Pago. |
+| Hora del cobro | Mercado Pago cobra **durante el día elegido** (a la hora en que se creó la suscripción), no a las 00:00. Usa la zona -04:00, por eso el `start_date` va a las **12:00 ART**: así el día es el mismo en las dos zonas. |
+| Cambiar el **monto** (`PUT`) | ✅ Sin reautorizar (`version` sube a 2). |
+| Cambiar el **día** (`PUT start_date`) | ❌ Lo ignora. **Cambiar el día = cancelar y crear otra suscripción** (el comercio vuelve a autorizar). Coincide con la decisión 6. |
+| Plan con `billing_day` | ✅ Funciona, pero el monto vive en el plan: haría falta un plan por cada combinación de día y monto. **Se descarta**: sin plan, con `start_date`, alcanza. |
+| Cobro **rechazado** | No se puede simular en el momento: Mercado Pago valida la tarjeta al crear (una tarjeta de prueba «rechazada» ni siquiera deja crear la suscripción) y los cobros mensuales ocurren recién el día del cobro. Se prueba con el webhook en la etapa 2, con una suscripción que arranque ese mismo día. |
+
+**Decisión técnica para la etapa 2:** suscripción **sin plan, pendiente**:
+- el comercio autoriza en el link de Mercado Pago, con saldo de su cuenta o con tarjeta, y no manejamos datos de tarjeta;
+- `start_date` = día elegido a las 12:00 ART y monto = el que cargó el superadmin;
+- cambiar el monto: `PUT`; cambiar el día: nueva autorización.
+- El `dueAt` de `BillingCharge` sigue siendo el día a las 00:00 (para el aviso de 24 h). La gracia de 48 h se cuenta desde que Mercado Pago informa el rechazo (o desde el fin del día de cobro si no hubo cobro).
+
 ## 5.c Sección «Descuentos en tus ventas» en Comisiones (admin del comercio)
 
 Se ve solo si el superadmin encendió la compensación para ese comercio. Texto simple, sin palabras técnicas (nada de «split», «marketplace_fee» ni «preapproval»), con números claros:
