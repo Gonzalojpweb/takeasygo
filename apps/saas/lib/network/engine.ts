@@ -60,7 +60,22 @@ interface OrderForEngine {
   _id: unknown
   tenantId: unknown
   status?: string
-  customer?: { email?: string | null } | null
+  customer?: { email?: string | null; phone?: string | null } | null
+}
+
+/**
+ * Cuenta TGO verificada por celular (03/12/2026): en el salón el POS pide el
+ * celular del cliente, no el email. Compara los últimos 10 dígitos (mismo
+ * criterio que hashPhone), sin importar espacios o guiones guardados.
+ */
+async function verifiedConsumerByPhone(phone: string): Promise<{ _id: mongoose.Types.ObjectId; email: string } | null> {
+  const digits = phone.replace(/\D/g, '')
+  if (digits.length < 8) return null
+  const last = digits.slice(-10)
+  const pattern = last.split('').join('\\D*') + '\\D*$'
+  const users = await User.find({ role: 'consumer', emailVerified: { $ne: null }, isActive: { $ne: false }, phone: { $regex: pattern } })
+    .select('_id email').limit(2).lean<Array<{ _id: mongoose.Types.ObjectId; email: string }>>()
+  return users.length === 1 && users[0].email ? users[0] : null // dos cuentas con el mismo celular: no se adivina
 }
 
 async function consentRevoked(userId: mongoose.Types.ObjectId): Promise<boolean> {
@@ -76,7 +91,7 @@ export async function issueBenefitsForOrder(
   order: OrderForEngine,
   now = new Date(),
   /** Recibe cada beneficio emitido (para el aviso por email). */
-  onIssued?: (notice: IssuedBenefitNotice) => void,
+  onIssued?: (notice: IssuedBenefitNotice, email: string) => void,
 ): Promise<IssueResult> {
   const out: IssueResult = { issued: 0, pendingClaim: 0 }
   if (order.status === 'cancelled') return out
@@ -85,7 +100,12 @@ export async function issueBenefitsForOrder(
   const relations = await NetworkRelation.find({ emitterTenantId: tenantId, status: 'active' }).lean<any[]>()
   if (relations.length === 0) return out
 
-  const email = order.customer?.email ? safeDecrypt(order.customer.email).toLowerCase().trim() : ''
+  let email = order.customer?.email ? safeDecrypt(order.customer.email).toLowerCase().trim() : ''
+  // Salón: sin email, pero con el celular del cliente → su cuenta TGO verificada.
+  if (!email.includes('@') && order.customer?.phone) {
+    const byPhone = await verifiedConsumerByPhone(safeDecrypt(order.customer.phone))
+    if (byPhone) email = byPhone.email.toLowerCase().trim()
+  }
   if (!email.includes('@')) return out
   const emailHash = hashEmail(email)
   const user = await User.findOne({ email, role: 'consumer', emailVerified: { $ne: null }, isActive: { $ne: false } }).select('_id').lean<{ _id: mongoose.Types.ObjectId }>()
@@ -144,7 +164,7 @@ export async function issueBenefitsForOrder(
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         await NetworkBenefit.create({ ...doc, ref: newBenefitRef() })
-        onIssued?.({ title: doc.title, receiverTenantId: String(doc.receiverTenantId), expiresAt: doc.expiresAt, claimToken })
+        onIssued?.({ title: doc.title, receiverTenantId: String(doc.receiverTenantId), expiresAt: doc.expiresAt, claimToken }, email)
         if (user) out.issued++
         else out.pendingClaim++
         break
@@ -162,12 +182,10 @@ export async function issueBenefitsForOrder(
 export async function issueBenefitsForOrderSafe(order: OrderForEngine): Promise<void> {
   try {
     const notices: IssuedBenefitNotice[] = []
-    await issueBenefitsForOrder(order, new Date(), n => notices.push(n))
+    let email = ''
+    await issueBenefitsForOrder(order, new Date(), (n, to) => { notices.push(n); email = to })
     // Aviso al cliente por email (03/12/2026). Nunca tira.
-    if (notices.length) {
-      const email = order.customer?.email ? safeDecrypt(order.customer.email).toLowerCase().trim() : ''
-      await notifyBenefitsIssued({ email, emitterTenantId: String(order.tenantId), benefits: notices })
-    }
+    if (notices.length) await notifyBenefitsIssued({ email, emitterTenantId: String(order.tenantId), benefits: notices })
   } catch (err) {
     console.warn('[network/engine] no se pudieron emitir beneficios:', err instanceof Error ? err.message : err)
   }
@@ -459,6 +477,30 @@ export async function restoreOnlineRedemption(order: { tenantId?: unknown; order
   } catch (err) {
     if (err instanceof BenefitError && err.code === 'already_reversed') return
     console.warn('[network/engine] no se pudo devolver el beneficio del pedido', order.orderNumber, err instanceof Error ? err.message : err)
+  }
+}
+
+/**
+ * Cuenta del POS cancelada o anulada con un beneficio de la red aplicado
+ * (03/12/2026). Sin cobrar (cancelación, mesa anulada): el cliente recupera el
+ * beneficio. Venta cobrada y anulada (devolución): se anula la comisión pero
+ * el beneficio queda usado, igual que en reverseRedemption. Nunca tira.
+ */
+export async function releasePosOrderBenefit(order: { tenantId?: unknown; orderNumber?: string; posId?: string; items?: Array<{ posDiscount?: { note?: string | null } | null }> }, opts: { paid: boolean; actorName: string }): Promise<void> {
+  try {
+    const note = (order.items ?? []).map(i => i.posDiscount?.note ?? '').find(n => n.startsWith('Beneficio de la red '))
+    if (!note || !order.tenantId) return
+    const ref = note.slice('Beneficio de la red '.length).trim()
+    const benefit = await NetworkBenefit.findOne({ ref, receiverTenantId: order.tenantId, status: 'redeemed' }).select('redemptionLedgerId').lean<{ redemptionLedgerId?: unknown }>()
+    if (!benefit?.redemptionLedgerId) return
+    await reverseRedemption({
+      tenantId: String(order.tenantId), ledgerId: String(benefit.redemptionLedgerId), actorName: opts.actorName,
+      reason: opts.paid ? `Venta anulada en el POS (${order.orderNumber || order.posId || ''})` : `Cuenta cancelada en el POS sin cobrar (${order.orderNumber || order.posId || ''})`,
+      restoreBenefit: !opts.paid,
+    })
+  } catch (err) {
+    if (err instanceof BenefitError && err.code === 'already_reversed') return
+    console.warn('[network/engine] no se pudo liberar el beneficio de la cuenta del POS:', err instanceof Error ? err.message : err)
   }
 }
 

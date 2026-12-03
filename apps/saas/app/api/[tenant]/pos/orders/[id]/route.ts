@@ -235,6 +235,18 @@ export const PATCH = posRoute('orders.write', async (ctx, { id }) => {
     }
   }
 
+  // Red de beneficios (03/12/2026): el celular del cliente llega al cobrar,
+  // después de confirmar. Con ese celular se busca su cuenta TGO verificada y
+  // se emiten los beneficios (idempotente por pedido; nunca frena el POS).
+  if (customerPhone && typeof customerPhone === 'string' && customerPhone.replace(/\D/g, '').length >= 8 && update.status !== 'cancelled') {
+    const withPhone = await Order.findOne({ tenantId: ctx.tenantId, locationId: ctx.locationId, posId })
+      .select('_id tenantId status customer').lean()
+    if (withPhone && withPhone.status !== 'cancelled') {
+      const { issueBenefitsForOrderSafe } = await import('@/lib/network/engine')
+      await issueBenefitsForOrderSafe(withPhone as never)
+    }
+  }
+
   // Impresión en cocina diferida (flujo cash): el POS no tiene modal de
   // cajero, así que al entrar a preparing se imprime por defecto; al
   // cancelar solo se limpia el flag (sin comanda nueva).
@@ -256,6 +268,15 @@ export const PATCH = posRoute('orders.write', async (ctx, { id }) => {
   if (update.status !== undefined) {
     const synced = await Order.findOne({ tenantId: ctx.tenantId, locationId: ctx.locationId, posId }).lean()
     if (synced) await syncOrderConsumptionSafe(synced as never)
+  }
+
+  // Red de beneficios: cuenta cancelada sin cobrar → el cliente recupera su beneficio.
+  if (update.status === 'cancelled') {
+    const cancelledOrder = await Order.findOne({ tenantId: ctx.tenantId, locationId: ctx.locationId, posId }).select('tenantId orderNumber posId items.posDiscount').lean()
+    if (cancelledOrder) {
+      const { releasePosOrderBenefit } = await import('@/lib/network/engine')
+      await releasePosOrderBenefit(cancelledOrder as never, { paid: false, actorName: 'POS' })
+    }
   }
 
   // 19/11: cancelar la ÚLTIMA ronda abierta libera la mesa aunque no sea la

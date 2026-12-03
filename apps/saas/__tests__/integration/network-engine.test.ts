@@ -24,7 +24,7 @@ import { addMember, updateMember, createRelation, createCampaign, createAgreemen
 import {
   issueBenefitsForOrder, claimBenefit, listConsumerBenefits, currentBenefitCode, redeemBenefit, reverseRedemption,
   receiverRedemptions, setNetworkConsent, engineBenefitForTracking, networkLedgerTotals, BenefitError, __resetEngineCacheForTests,
-  onlineBenefitsForCheckout, redeemBenefitOnline, restoreOnlineRedemption,
+  onlineBenefitsForCheckout, redeemBenefitOnline, restoreOnlineRedemption, releasePosOrderBenefit,
 } from '@/lib/network/engine'
 import { benefitCode } from '@/lib/network/benefit-code'
 import { POST as redeemPost } from '@/app/api/[tenant]/network/redeem/route'
@@ -238,5 +238,46 @@ describe('canje online', () => {
     await expect(redeemBenefitOnline({ tenantId: String(helado._id), userId: null, benefitId: b.id, purchaseTotalCents: 1_000_000, saleRef: '' })).rejects.toMatchObject({ code: 'unauthenticated' })
     await expect(redeemBenefitOnline({ tenantId: String(helado._id), userId: String(ana._id), benefitId: b.id, purchaseTotalCents: 100_000, saleRef: '' })).rejects.toMatchObject({ code: 'min_purchase' })
     expect((await NetworkBenefit.findById(b.id).lean() as any).status).toBe('issued')
+  })
+})
+
+// 03/12/2026: salón — el POS tiene el celular del cliente, no el email.
+describe('emisión por celular (pedidos del salón)', () => {
+  it('celular de una cuenta verificada: el beneficio va a su cuenta; sin cuenta o ambiguo: nada', async () => {
+    const ana = await User.create({ name: 'ana', email: 'ana.salon@t.test', password: PRE_HASHED, phone: '+54 9 11 5823-4410', role: 'consumer', tenantId: null, emailVerified: new Date() })
+    const salon = (phone: string) => ({ _id: new mongoose.Types.ObjectId(), tenantId: keke._id, status: 'confirmed', customer: { email: '', phone: encrypt(phone) } })
+    expect(await issueBenefitsForOrder(salon('11 5823 4410'))).toEqual({ issued: 1, pendingClaim: 0 })
+    expect(await listConsumerBenefits(String(ana._id))).toHaveLength(1)
+    expect(await issueBenefitsForOrder(salon('11 9999 0000'))).toEqual({ issued: 0, pendingClaim: 0 })
+  })
+})
+
+// 03/12/2026: cuenta del POS cancelada o anulada con el beneficio aplicado.
+describe('cuenta del POS con beneficio', () => {
+  async function redeemedInPos(email: string) {
+    const u = await consumer(email)
+    await issueBenefitsForOrder(order(keke, u.email))
+    const b = await NetworkBenefit.findOne({ consumerUserId: u._id }).lean() as any
+    await redeemBenefit({ tenantId: String(helado._id), code: await codeOf(u._id, b._id), purchaseTotalCents: 1_000_000, actorName: 'Caja' })
+    return { b, posOrder: { tenantId: helado._id, posId: 'p1', items: [{ posDiscount: { note: `Beneficio de la red ${b.ref}` } }] } }
+  }
+
+  it('cancelada sin cobrar: el beneficio vuelve; idempotente', async () => {
+    const { b, posOrder } = await redeemedInPos('pos1@t.test')
+    await releasePosOrderBenefit(posOrder, { paid: false, actorName: 'POS' })
+    await releasePosOrderBenefit(posOrder, { paid: false, actorName: 'POS' })
+    expect((await NetworkBenefit.findById(b._id).lean() as any).status).toBe('issued')
+    expect(await NetworkLedgerEntry.countDocuments({ type: 'reversal' })).toBe(1)
+  })
+
+  it('venta cobrada y anulada: comisión anulada, beneficio usado', async () => {
+    const { b, posOrder } = await redeemedInPos('pos2@t.test')
+    await releasePosOrderBenefit(posOrder, { paid: true, actorName: 'POS' })
+    expect((await NetworkBenefit.findById(b._id).lean() as any).status).toBe('reversed')
+  })
+
+  it('cuenta sin beneficio: no hace nada', async () => {
+    await releasePosOrderBenefit({ tenantId: helado._id, items: [{ posDiscount: { note: 'Cortesía' } }] }, { paid: false, actorName: 'POS' })
+    expect(await NetworkLedgerEntry.countDocuments()).toBe(0)
   })
 })

@@ -191,6 +191,12 @@ export const POST = posRoute<{ tenant: string; id: string }>('tables.service', a
     cancelled.push({ ...updated, previousStatus: round.status })
   }
 
+  // ── Red de beneficios: rondas sin cobrar → el cliente recupera su beneficio ─
+  {
+    const { releasePosOrderBenefit } = await import('@/lib/network/engine')
+    for (const round of cancelled) await releasePosOrderBenefit(round as never, { paid: false, actorName: 'POS (mesa anulada)' })
+  }
+
   // ── Inventario: revertir la venta y registrar la merma ───────────────────
   for (const round of cancelled) {
     await syncOrderConsumptionSafe(round as never)

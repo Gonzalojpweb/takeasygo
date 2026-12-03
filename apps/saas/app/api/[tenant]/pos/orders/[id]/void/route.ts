@@ -132,6 +132,13 @@ export const POST = posRoute<{ tenant: string; id: string }>('orders.pay', async
     throw PosError.conflict('La orden cambió mientras se anulaba', `posId=${posId}`)
   }
 
+  // Red de beneficios: venta cobrada anulada → se anula la comisión del canje
+  // (el beneficio queda usado: hubo compra y devolución).
+  {
+    const { releasePosOrderBenefit } = await import('@/lib/network/engine')
+    await releasePosOrderBenefit(updated as never, { paid: true, actorName: 'POS (venta anulada)' })
+  }
+
   // Devoluciones (idempotentes por posId `void:<parte>`).
   await recordPartsInOpenRegister(ctx, {
     orderPosId: posId,
