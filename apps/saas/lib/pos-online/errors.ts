@@ -25,6 +25,7 @@ export type PosErrorCode =
   | 'approval_required' // 403 — la operación necesita el PIN de un encargado
   | 'approval_invalid'  // 403 — PIN de encargado incorrecto o sin permiso
   | 'rate_limited'      // 429 — demasiados intentos
+  | 'billing_hold'      // 423 — comercio pausado por falta de pago (cobro automático)
   | 'internal'          // 500 — error inesperado
 
 function defaultStatusFor(code: PosErrorCode): number {
@@ -35,6 +36,7 @@ function defaultStatusFor(code: PosErrorCode): number {
     case 'approval_required':
     case 'approval_invalid': return 403
     case 'rate_limited': return 429
+    case 'billing_hold': return 423
     case 'not_found': return 404
     case 'transition_invalid':
     case 'conflict':

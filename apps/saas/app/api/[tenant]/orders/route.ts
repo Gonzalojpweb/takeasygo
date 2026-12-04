@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { isBillingHoldActive, STORE_UNAVAILABLE_MESSAGE } from '@/lib/billing/hold'
 import { isMethodAllowedForRapiboy, rapiboyAllowedMethods, rapiboyMethodsMessage } from '@/lib/rapiboy/payment-methods'
 import { stripForCustomer, stripRapiboyPrivate } from '@/lib/rapiboy/visibility'
 import { channelPrice } from '@takeasygo/business/browser'
@@ -466,6 +467,11 @@ export async function POST(
         { error: 'Tenant no encontrado', code: 'TENANT_NOT_OPERATIONAL' },
         { status: 404 }
       )
+    }
+    // Cobro automático, etapa 3: tienda pausada por falta de pago → sin pedidos
+    // nuevos (mensaje neutro para el cliente; el POS va por su propia ruta).
+    if (isBillingHoldActive(tenant as any)) {
+      return NextResponse.json({ error: STORE_UNAVAILABLE_MESSAGE, code: 'STORE_UNAVAILABLE' }, { status: 423 })
     }
 
     // Regla de cobro de la mitad y mitad del comercio (la más cara, promedio o suma de medias).

@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/sonner'
 import PoweredByTakeasy from '@/components/PoweredByTakeasy'
 import { getAdminSession } from '@/lib/tenant-access'
 import { redirect } from 'next/navigation'
+import { headers } from 'next/headers'
 import AdminSidebar from '@/components/admin/AdminSidebar'
 import { resolveModules } from '@/lib/verticals'
 import NetworkMember from '@/models/NetworkMember'
@@ -84,7 +85,7 @@ export default async function AdminLayout({
 
   await connectDB()
   const tenantDoc = await Tenant.findOne({ slug: tenant, isActive: true })
-    .select('name plan business.enabled features.crm.enabled features.posEnabled features.posOnly branding.primaryColor branding.backgroundColor branding.textColor branding.logoUrl commissionBalance commissionThreshold flags vertical moduleOverrides')
+    .select('name plan business.enabled features.crm.enabled features.posEnabled features.posOnly branding.primaryColor branding.backgroundColor branding.textColor branding.logoUrl commissionBalance commissionThreshold flags vertical moduleOverrides billing.hold')
     .lean<{
       _id: mongoose.Types.ObjectId
       name?: string
@@ -97,7 +98,15 @@ export default async function AdminLayout({
       flags?: Record<string, boolean | string | number | null | undefined>
       vertical?: string
       moduleOverrides?: { enabled?: string[]; disabled?: string[] }
+      billing?: { hold?: { active?: boolean } }
     }>()
+
+  // Cobro automático, etapa 3: con la tienda pausada por falta de pago el
+  // admin entra igual, pero solo a Facturación (para pagar y reactivarla).
+  if (tenantDoc?.billing?.hold?.active && !isSuperadmin) {
+    const path = (await headers()).get('x-pathname') ?? ''
+    if (!path.startsWith(`/${tenant}/admin/billing`)) redirect(`/${tenant}/admin/billing`)
+  }
   const plan: Plan = tenantDoc?.plan ?? 'try'
   const businessEnabled = tenantDoc?.business?.enabled ?? false
   const crmEnabled = tenantDoc?.features?.crm?.enabled ?? false

@@ -26,9 +26,10 @@ export default async function BillingPage({ searchParams }: { searchParams?: Pro
   const supportWhatsapp = (process.env.ASSISTANT_SUPPORT_WHATSAPP ?? '').replace(/\D/g, '') || null
   // Cobro automático (rama automatico): el plan lo gestiona TakeasyGO; el
   // comercio solo autoriza el cobro. No se muestra el flujo viejo de suscripción.
-  const autoCharge = tenant.billing?.autoCharge === true
+  const autoCharge = tenant.billing?.autoCharge === true || tenant.billing?.hold?.active === true
   const sp = (await searchParams) ?? {}
   const justAuthorized = sp.autorizacion === 'ok'
+  const justPaid = sp.pago === 'ok'
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-10">
@@ -48,6 +49,7 @@ export default async function BillingPage({ searchParams }: { searchParams?: Pro
           planLabel={PLAN_LABELS[(tenant.plan ?? 'trial') as Plan] ?? String(tenant.plan)}
           defaultEmail={session?.user?.email ?? null}
           justAuthorized={justAuthorized}
+          justPaid={justPaid}
           supportWhatsapp={supportWhatsapp}
         />
       ) : (

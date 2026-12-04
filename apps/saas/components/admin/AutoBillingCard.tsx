@@ -9,10 +9,12 @@
 // ============================================================================
 
 import { useCallback, useEffect, useState } from 'react'
-import { CalendarClock, CheckCircle2, AlertCircle, Loader2, ExternalLink } from 'lucide-react'
+import { CalendarClock, CheckCircle2, AlertCircle, Loader2, ExternalLink, PauseCircle, CreditCard } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface AutoView {
+  hold: { active: boolean; since: string | null; posBlocked: boolean; posBlockPending: boolean }
+  payable: { cycleKey: string; amountCents: number; status: string; graceEndsAt: string | null } | null
   enabled: boolean
   chargeDay: number | null
   monthlyAmountCents: number | null
@@ -31,6 +33,7 @@ const CHARGE_LABEL: Record<string, { text: string; tone: string }> = {
   paid_manual: { text: 'Pagado', tone: 'text-emerald-600' },
 }
 
+const fmtDateTime = (iso: string) => new Date(iso).toLocaleString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' })
 const pesos = (cents: number) => `$${(cents / 100).toLocaleString('es-AR', { maximumFractionDigits: 2 })}`
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' })
 const fmtMonth = (key: string) => {
@@ -43,17 +46,21 @@ export default function AutoBillingCard({
   planLabel,
   defaultEmail,
   justAuthorized,
+  justPaid = false,
   supportWhatsapp,
 }: {
   tenantSlug: string
   planLabel: string
   defaultEmail: string | null
   justAuthorized: boolean
+  /** Volvió del checkout de «Pagar ahora» con el pago aprobado. */
+  justPaid?: boolean
   supportWhatsapp: string | null
 }) {
   const [data, setData] = useState<AutoView | null>(null)
   const [email, setEmail] = useState(defaultEmail ?? '')
   const [loading, setLoading] = useState(false)
+  const [paying, setPaying] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(() => {
@@ -86,6 +93,20 @@ export default function AutoBillingCard({
     }
   }
 
+  async function payNow() {
+    setError(null)
+    setPaying(true)
+    try {
+      const res = await fetch(`/api/${tenantSlug}/billing/pay`, { method: 'POST' })
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error || 'No se pudo crear el link de pago')
+      window.location.href = body.initPoint
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo crear el link de pago')
+      setPaying(false)
+    }
+  }
+
   if (!data) {
     return (
       <div className="flex items-center gap-2 rounded-2xl border-2 border-border/60 bg-card p-6 text-sm text-muted-foreground">
@@ -98,8 +119,61 @@ export default function AutoBillingCard({
   const authorized = a.status === 'authorized' && !a.needsReauth
   const pending = a.status === 'pending' && !a.needsReauth
 
+  const payButton = (label: string) => (
+    <button
+      type="button"
+      onClick={payNow}
+      disabled={paying}
+      className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground disabled:opacity-60"
+    >
+      {paying ? <Loader2 size={16} className="animate-spin" /> : <CreditCard size={16} />} {label}
+    </button>
+  )
+
   return (
     <div className="space-y-6">
+      {justPaid && !data.hold.active && (
+        <p className="rounded-2xl border-2 border-emerald-500/30 bg-emerald-500/5 p-4 text-sm text-emerald-700">
+          ¡Gracias! Recibimos tu pago. Si todavía ves algún aviso, recargá la página en unos minutos.
+        </p>
+      )}
+
+      {data.hold.active ? (
+        <div className="space-y-3 rounded-2xl border-2 border-red-500/40 bg-red-500/5 p-6">
+          <div className="flex items-center gap-2 text-red-700">
+            <PauseCircle size={22} />
+            <p className="text-lg font-black">Reactivá tu cuenta</p>
+          </div>
+          <p className="text-sm text-foreground">
+            No pudimos cobrar tu plan{data.payable ? <> de <b>{pesos(data.payable.amountCents)}</b></> : null} y pasaron 48 horas.
+            Por eso <b>tu tienda está pausada</b>: tus clientes no pueden hacer pedidos ni reservas nuevas. Los pedidos que ya estaban hechos se pueden seguir viendo.
+          </p>
+          {data.hold.posBlocked && (
+            <p className="text-sm text-foreground"><b>Tu POS también está bloqueado</b> (se bloqueó después del último cierre de caja).</p>
+          )}
+          {data.hold.posBlockPending && (
+            <p className="text-sm text-foreground">Tu POS sigue funcionando hasta el próximo cierre de caja. Después de cerrar la caja se bloquea hasta que se pague.</p>
+          )}
+          <p className="text-sm text-foreground">
+            Pagá ahora con Mercado Pago: <b>apenas se acredita, tu tienda y tu POS vuelven a funcionar solos</b>. No hace falta que nos escribas.
+          </p>
+          {data.payable ? payButton(`Pagar ahora ${pesos(data.payable.amountCents)}`) : null}
+        </div>
+      ) : data.payable ? (
+        <div className="space-y-3 rounded-2xl border-2 border-amber-500/40 bg-amber-500/5 p-6">
+          <div className="flex items-center gap-2 text-amber-700">
+            <AlertCircle size={20} />
+            <p className="text-base font-black">No pudimos cobrar tu plan</p>
+          </div>
+          <p className="text-sm text-foreground">
+            El cobro de <b>{pesos(data.payable.amountCents)}</b> no se pudo hacer (puede ser falta de saldo o un problema con la tarjeta).
+            {data.payable.status === 'recycling' ? ' Mercado Pago lo va a volver a intentar.' : ''}
+            {data.payable.graceEndsAt ? <> Si no se paga antes del <b>{fmtDateTime(data.payable.graceEndsAt)}</b>, tu tienda se pausa hasta que se pague.</> : null}
+          </p>
+          {payButton(`Pagar ahora ${pesos(data.payable.amountCents)}`)}
+        </div>
+      ) : null}
+
       <div className="rounded-2xl border-2 border-border/60 bg-card p-6 space-y-4">
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-primary/10 p-2.5"><CalendarClock size={20} className="text-primary" /></div>

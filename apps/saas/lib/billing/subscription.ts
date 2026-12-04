@@ -260,5 +260,10 @@ export async function applyBillingAuthorizedPayment(ap: MpAuthorizedPayment, now
   if (status === 'approved') charge.paidAt = now
   if ((status === 'rejected' || status === 'recycling') && !charge.failedAt) charge.failedAt = now
   await charge.save()
+  // Etapa 3: un cobro aprobado reactiva la tienda si estaba pausada por falta de pago.
+  if (status === 'approved') {
+    const { liftHold } = await import('@/lib/billing/hold')
+    await liftHold(tenant._id, now)
+  }
   return true
 }

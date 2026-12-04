@@ -16,6 +16,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 
 interface BillingView {
+  hold: { active: boolean; since: string | null; posBlockPending: boolean; posBlockedAt: string | null; extendedUntil: string | null }
   tenant: { id: string; name: string; slug: string; plan: string }
   billing: {
     chargeDay: number | null
@@ -84,6 +85,7 @@ export default function TenantBillingPanel({ tenantId }: { tenantId: string }) {
   const [compOn, setCompOn] = useState(false)
   const [compPercent, setCompPercent] = useState('30')
   const [saving, setSaving] = useState(false)
+  const [holdBusy, setHoldBusy] = useState<string | null>(null)
 
   const apply = useCallback((v: BillingView) => {
     setData(v)
@@ -127,6 +129,26 @@ export default function TenantBillingPanel({ tenantId }: { tenantId: string }) {
     }
   }
 
+  async function holdAction(action: 'mark_paid' | 'extend') {
+    setHoldBusy(action)
+    try {
+      const res = await fetch(`/api/superadmin/tenants/${tenantId}/billing/hold`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, hours: 48 }),
+      })
+      const body = await res.json()
+      if (!res.ok) throw new Error(body.error || 'No se pudo aplicar')
+      toast.success(action === 'mark_paid' ? 'Marcado como cobrado: la tienda se reactivó' : 'Prórroga de 48 h aplicada')
+      const v = await fetch(`/api/superadmin/tenants/${tenantId}/billing`, { cache: 'no-store' }).then((r) => r.json())
+      apply(v)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo aplicar')
+    } finally {
+      setHoldBusy(null)
+    }
+  }
+
   if (!data) {
     return (
       <Card className="mb-6">
@@ -147,6 +169,28 @@ export default function TenantBillingPanel({ tenantId }: { tenantId: string }) {
         </p>
       </CardHeader>
       <CardContent className="space-y-5">
+        {data.hold.active && (
+          <div className="space-y-2 rounded-xl border-2 border-red-500/40 bg-red-500/5 p-4 text-sm">
+            <p className="font-bold text-red-700">Pausado por falta de pago{data.hold.since ? ` desde el ${fmtDate(data.hold.since)}` : ''}</p>
+            <p className="text-muted-foreground">
+              Tienda cerrada para los clientes; el admin solo entra a Facturación.{' '}
+              {data.hold.posBlockedAt ? `POS bloqueado desde el ${fmtDate(data.hold.posBlockedAt)}.` : data.hold.posBlockPending ? 'El POS se bloquea en el próximo cierre de caja.' : ''}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => holdAction('mark_paid')} disabled={!!holdBusy} className="gap-2">
+                {holdBusy === 'mark_paid' && <Loader2 className="h-4 w-4 animate-spin" />} Marcar cobrado
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => holdAction('extend')} disabled={!!holdBusy} className="gap-2">
+                {holdBusy === 'extend' && <Loader2 className="h-4 w-4 animate-spin" />} Dar prórroga de 48 h
+              </Button>
+            </div>
+          </div>
+        )}
+        {!data.hold.active && data.hold.extendedUntil && new Date(data.hold.extendedUntil) > new Date() && (
+          <p className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-700">
+            Con prórroga hasta el {fmtDate(data.hold.extendedUntil)}: no se pausa antes de esa fecha.
+          </p>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1.5">
             <span className="block text-sm font-semibold">Día de cobro</span>

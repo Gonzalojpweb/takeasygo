@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { tryBlockPos } from '@/lib/billing/hold'
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
 import CashRegister from '@/models/CashRegister'
@@ -169,6 +170,11 @@ export const POST = posRoute<{ tenant: string; id: string }>('cash.write', async
     userId: ctx.user.id,
     userRole: ctx.user.role,
   })
+
+  // Cobro automático, etapa 3: si el comercio está pausado por falta de pago,
+  // el POS se bloquea ahora (solo si ya no quedan cajas ni mesas abiertas).
+  // Nunca corta el cierre.
+  await tryBlockPos(ctx.tenantId).catch((err) => console.error('[pos/cash/close] bloqueo por falta de pago:', (err as Error)?.message))
 
   const updated = await CashRegister.findOne({
     _id: register._id as mongoose.Types.ObjectId,

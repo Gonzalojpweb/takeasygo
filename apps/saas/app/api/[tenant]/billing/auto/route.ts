@@ -6,6 +6,8 @@ import BillingCharge from '@/models/BillingCharge'
 import { requireAdminRole } from '@/lib/apiAuth'
 import { nextDueAt } from '@/lib/billing/schedule'
 import { startBillingAuthorization } from '@/lib/billing/subscription'
+import { findPayableCharge } from '@/lib/billing/manual-payment'
+import { BILLING_GRACE_MS } from '@/lib/billing/hold'
 
 // ============================================================================
 // /api/[tenant]/billing/auto — cobro automático visto por el admin del comercio
@@ -27,6 +29,7 @@ interface TenantLean {
     monthlyAmountCents?: number | null
     autoCharge?: boolean
     mpSubscription?: { status?: string | null; payerEmail?: string | null; chargeDay?: number | null; amountCents?: number | null; authorizedAt?: Date | null; needsReauth?: boolean }
+    hold?: { active?: boolean; since?: Date | null; chargeId?: string | null; posBlockPending?: boolean; posBlockedAt?: Date | null }
   }
 }
 
@@ -50,7 +53,20 @@ export async function GET(request: NextRequest, { params }: Params) {
     .select('cycleKey dueAt amountCents status paidAt')
     .lean<Array<{ cycleKey: string; dueAt: Date; amountCents: number; status: string; paidAt: Date | null }>>()
 
+  // Cobro impago (para «Pagar ahora») y hasta cuándo hay tiempo antes de la pausa.
+  const payable = await findPayableCharge(tenant)
+  const graceEndsAt = payable
+    ? new Date((payable.failedAt ? new Date(payable.failedAt).getTime() : new Date(payable.dueAt).getTime() + 24 * 60 * 60 * 1000) + BILLING_GRACE_MS).toISOString()
+    : null
+
   return NextResponse.json({
+    hold: {
+      active: b?.hold?.active === true,
+      since: b?.hold?.since ? new Date(b.hold.since).toISOString() : null,
+      posBlocked: !!b?.hold?.posBlockedAt,
+      posBlockPending: b?.hold?.posBlockPending === true,
+    },
+    payable: payable ? { cycleKey: payable.cycleKey, amountCents: payable.amountCents, status: payable.status, graceEndsAt } : null,
     enabled: b?.autoCharge === true && !!b?.chargeDay && !!b?.monthlyAmountCents,
     chargeDay: b?.chargeDay ?? null,
     monthlyAmountCents: b?.monthlyAmountCents ?? null,

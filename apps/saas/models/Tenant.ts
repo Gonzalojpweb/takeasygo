@@ -146,6 +146,23 @@ export interface ITenant extends Document {
       lastSyncError: string | null
       updatedAt: Date | null
     }
+    /**
+     * Pausa por falta de pago (etapa 3). DISTINTA de `status: 'paused'` (pausa
+     * manual del superadmin): acá el admin SÍ entra (solo a Facturación para
+     * pagar), la tienda pública se cierra con un mensaje neutro y el POS se
+     * bloquea recién en el próximo cierre de caja, nunca con mesas abiertas.
+     */
+    hold?: {
+      active: boolean
+      since: Date | null
+      /** BillingCharge impago que la causó. */
+      chargeId: string | null
+      /** El POS se bloquea cuando no queden cajas abiertas ni mesas abiertas. */
+      posBlockPending: boolean
+      posBlockedAt: Date | null
+      /** Prórroga del superadmin: no se pausa antes de esta fecha. */
+      extendedUntil: Date | null
+    }
     updatedAt: Date | null
     updatedBy: string | null
   }
@@ -679,6 +696,14 @@ const TenantSchema = new Schema<ITenant>(
         needsReauth: { type: Boolean, default: false },
         lastSyncError: { type: String, default: null },
         updatedAt: { type: Date, default: null },
+      },
+      hold: {
+        active: { type: Boolean, default: false },
+        since: { type: Date, default: null },
+        chargeId: { type: String, default: null },
+        posBlockPending: { type: Boolean, default: false },
+        posBlockedAt: { type: Date, default: null },
+        extendedUntil: { type: Date, default: null },
       },
       updatedAt: { type: Date, default: null },
       updatedBy: { type: String, default: null },

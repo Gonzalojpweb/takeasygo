@@ -32,6 +32,7 @@ interface BillingDoc {
   updatedAt?: Date | null
   updatedBy?: string | null
   mpSubscription?: { status?: string | null; payerEmail?: string | null; chargeDay?: number | null; amountCents?: number | null; authorizedAt?: Date | null; needsReauth?: boolean; lastSyncError?: string | null }
+  hold?: { active?: boolean; since?: Date | null; posBlockPending?: boolean; posBlockedAt?: Date | null; extendedUntil?: Date | null }
 }
 
 interface TenantBillingLean {
@@ -67,7 +68,16 @@ async function view(tenantId: string) {
   const billing = normalize(tenant.billing)
   const planPrice = BILLING_CONFIG[tenant.plan as BillablePlan]
   const sub = tenant.billing?.mpSubscription
+  const hold = tenant.billing?.hold
+  const iso = (d?: Date | null) => (d ? new Date(d).toISOString() : null)
   return {
+    hold: {
+      active: hold?.active === true,
+      since: iso(hold?.since),
+      posBlockPending: hold?.posBlockPending === true,
+      posBlockedAt: iso(hold?.posBlockedAt),
+      extendedUntil: iso(hold?.extendedUntil),
+    },
     authorization: {
       status: sub?.status ?? null,
       payerEmail: sub?.payerEmail ?? null,

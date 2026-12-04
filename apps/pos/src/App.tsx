@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useSyncExternalStore, type CSSProperties } from "react"
+import { BillingHoldOverlay, BILLING_HOLD_EVENT } from "./components/BillingHoldOverlay"
 import { useLiveQuery } from "dexie-react-hooks"
 import { useAuth } from "./hooks/useAuth"
 import { db } from "./db/dexie"
@@ -58,6 +59,14 @@ import { ManagerApprovalDialog } from "./components/shared/ManagerApprovalDialog
 import { PointWaitingDialog } from "./components/shared/PointWaitingDialog"
 
 function App() {
+  // Cobro automático: bloqueo por falta de pago (423 billing_hold del server).
+  const [billingHold, setBillingHold] = useState<string | null>(null)
+  useEffect(() => {
+    const onHold = (e: Event) => setBillingHold(String((e as CustomEvent).detail ?? "") || "La cuenta de este comercio está pausada por falta de pago.")
+    window.addEventListener(BILLING_HOLD_EVENT, onHold)
+    return () => window.removeEventListener(BILLING_HOLD_EVENT, onHold)
+  }, [])
+
   const { state, login, logout } = useAuth()
 
   // Desbloquea el audio en el primer gesto del usuario (autoplay, §7.4).
@@ -330,7 +339,8 @@ function App() {
   const covered = expired || locked
   return (
     <LayoutProvider>
-      <div className="root-shell-wrap" inert={covered || undefined} aria-hidden={covered || undefined}>
+      {billingHold && <BillingHoldOverlay message={billingHold} />}
+      <div className="root-shell-wrap" inert={covered || billingHold ? true : undefined} aria-hidden={covered || billingHold ? true : undefined}>
         <AppShell
           tenantId={state.tenantId}
           profile={state.jwt?.profile}
