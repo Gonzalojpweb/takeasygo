@@ -56,6 +56,8 @@ export default function AdminLoginForm({
 
       if (role === 'superadmin') {
         router.push('/superadmin')
+      } else if (role === 'influencer') {
+        router.push('/influencer')
       } else if (role === 'seller') {
         router.push('/seller')
       } else if (userTenantSlug) {

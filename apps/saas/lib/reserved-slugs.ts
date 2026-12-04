@@ -16,7 +16,7 @@ export const TENANT_SLUG_REGEX = /^[a-z0-9-]{2,50}$/
 
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   // Rutas de la app y del proxy
-  'api', 'app', 'auth', 'admin', 'superadmin', 'seller', 'login', 'logout', 'demo', 'empezar', 'invite',
+  'api', 'app', 'auth', 'admin', 'superadmin', 'seller', 'influencer', 'login', 'logout', 'demo', 'empezar', 'invite',
   'forgot-password', 'reset-password', 'sso-callback', 'privacidad', 'terminos', 'tgo', 'autorizar-mercadopago',
   'explore', 'pos', 'sync', 'static', 'assets', 'public', 'favicon', 'manifest', 'robots', 'sitemap',
   // Carpetas fijas de app/api: un comercio con ese slug tendría sus APIs

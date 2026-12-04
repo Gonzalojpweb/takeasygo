@@ -6,7 +6,7 @@ import bcrypt from 'bcryptjs'
 // member (multi-marca PR 7): usuario SIN comercio de origen que solo accede por
 // membresías de organización. Fuera de un comercio no tiene ningún privilegio:
 // no figura en ninguna lista de roles, así que falla cerrado.
-export type UserRole = 'superadmin' | 'admin' | 'manager' | 'operations_manager' | 'kitchen_lead' | 'staff' | 'cashier' | 'waiter' | 'host' | 'auditor' | 'consumer' | 'seller' | 'member'
+export type UserRole = 'superadmin' | 'admin' | 'manager' | 'operations_manager' | 'kitchen_lead' | 'staff' | 'cashier' | 'waiter' | 'host' | 'auditor' | 'consumer' | 'seller' | 'member' | 'influencer'
 
 export interface IUser extends Document {
   name: string
@@ -103,7 +103,7 @@ const UserSchema = new Schema<IUser>(
     },
     role: {
       type: String,
-      enum: ['superadmin', 'admin', 'manager', 'operations_manager', 'kitchen_lead', 'staff', 'cashier', 'waiter', 'host', 'auditor', 'consumer', 'seller', 'member'],
+      enum: ['superadmin', 'admin', 'manager', 'operations_manager', 'kitchen_lead', 'staff', 'cashier', 'waiter', 'host', 'auditor', 'consumer', 'seller', 'member', 'influencer'],
       required: true,
       default: 'consumer',
     },

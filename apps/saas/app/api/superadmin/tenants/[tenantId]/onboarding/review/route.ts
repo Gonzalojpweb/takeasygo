@@ -47,6 +47,12 @@ export async function POST(
 
     await tenant.save()
 
+    // Influencers (04/12/2026): aprobado + Mercado Pago real = instalado. Nunca tira.
+    if (action === 'approve') {
+      const { refreshInstallStatusSafe } = await import('@/lib/influencers/service')
+      await refreshInstallStatusSafe(String(tenant._id))
+    }
+
     // Aviso al prospecto del resultado. Nunca rompe la revisión si falla el SMTP.
     try {
       const owner = await User.findOne({ tenantId: tenant._id }).select('email')

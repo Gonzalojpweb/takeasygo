@@ -17,6 +17,8 @@ const PLANS: Plan[] = ['trial', 'anfitrion', 'try', 'buy', 'full', 'high'] as Pl
 interface Props {
   tenants: Array<{ id: string; name: string; slug: string }>
   organizations: Array<{ id: string; name: string }>
+  /** Influencers activos (04/12/2026): «¿Lo trajo un influencer?». */
+  influencers?: Array<{ id: string; name: string; code: string }>
 }
 
 type MenuSource = 'template' | 'json' | 'clone' | 'empty'
@@ -102,7 +104,9 @@ function Segmented<T extends string>({ value, onChange, options }: { value: T; o
   )
 }
 
-export default function QuickTenantForm({ tenants, organizations }: Props) {
+export default function QuickTenantForm({ tenants, organizations, influencers = [] }: Props) {
+  const [influencerId, setInfluencerId] = useState('')
+  const [influencerReason, setInfluencerReason] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState(newKey)
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
@@ -180,6 +184,7 @@ export default function QuickTenantForm({ tenants, organizations }: Props) {
         ...(usesClone ? { clone: { tenantId: clone.tenantId, menu: menuSource === 'clone' ? clone.menu : 'none', schedules: clone.schedules, orderModes: clone.orderModes } } : {}),
         organization: orgMode === 'existing' ? { mode: 'existing', orgId } : orgMode === 'new' ? { mode: 'new', name: orgName.trim() } : { mode: 'none' },
         sendEmail,
+        ...(influencerId ? { influencerId, influencerReason: influencerReason.trim() || 'Alta rápida del superadmin' } : {}),
       }
       const res = await fetch('/api/superadmin/tenants/provision', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const data = await res.json().catch(() => ({}))
@@ -393,6 +398,21 @@ export default function QuickTenantForm({ tenants, organizations }: Props) {
           </div>
         )}
       </section>
+
+      {/* Influencer (04/12/2026) */}
+      {influencers.length > 0 && (
+        <section className={card} aria-labelledby="qt-influencer">
+          <h2 id="qt-influencer" className="text-base font-extrabold">¿Lo trajo un influencer?</h2>
+          <select className={field} value={influencerId} onChange={e => setInfluencerId(e.target.value)} aria-label="Influencer">
+            <option value="">No, ninguno</option>
+            {influencers.map(i => <option key={i.id} value={i.id}>{i.name} ({i.code})</option>)}
+          </select>
+          {influencerId && (
+            <input className={field} value={influencerReason} onChange={e => setInfluencerReason(e.target.value)} placeholder="Motivo (Ej: nos pasó el contacto por WhatsApp)" aria-label="Motivo de la asignación" maxLength={300} />
+          )}
+          <p className="text-xs text-muted-foreground">Queda como «asignado por TakeasyGO» y el influencer lo ve en su panel. Cuenta si el comercio conecta una cuenta real de Mercado Pago.</p>
+        </section>
+      )}
 
       {/* Organización */}
       <section className={card} aria-labelledby="qt-org">

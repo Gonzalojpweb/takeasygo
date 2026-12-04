@@ -111,3 +111,21 @@ describe('limpieza de altas abandonadas', () => {
     expect(await User.exists({ email: 'basura-vieja@example.com' })).toBeNull()
   })
 })
+
+// 04/12/2026: el alta por el link de un influencer queda atribuida.
+describe('alta por el link de un influencer', () => {
+  it('con la cookie firmada del link, el comercio queda a nombre del influencer', async () => {
+    process.env.AUTH_SECRET = process.env.AUTH_SECRET || 'test-secret-influencers'
+    const { default: Influencer } = await import('@/models/Influencer')
+    const { default: InfluencerAttribution } = await import('@/models/InfluencerAttribution')
+    const { encodeRefCookie, REF_COOKIE } = await import('@/lib/influencers/cookie')
+    const inf = await Influencer.create({ name: 'Juan', email: 'juan@inf.test', code: 'juan-link', windowDays: 7 })
+    const cookie = `otra=1; ${REF_COOKIE}=${encodeRefCookie('juan-link', new Date(Date.now() - 86_400_000))}`
+    const res = await register(new Request('http://localhost/api/onboarding/register', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(valid(50)) }))
+    expect(res.status).toBe(200)
+    const t = await Tenant.findOne({ slug: 'cafe-prueba-50' }).lean() as any
+    const att = await InfluencerAttribution.findOne({ tenantId: t._id }).lean() as any
+    expect(att).toMatchObject({ status: 'registered', source: 'link' })
+    expect(String(att.influencerId)).toBe(String(inf._id))
+  })
+})

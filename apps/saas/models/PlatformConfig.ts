@@ -15,6 +15,13 @@ export interface IPlatformConfig {
     redirectUri: string | null     // OAuth redirect URI
     platformFeePercent: number     // Platform commission percentage (default: 5)
   }
+  /** Influencers (04/12/2026): dólar de respaldo y planes que generan comisión. */
+  influencers?: {
+    /** Cotización de respaldo si el dólar oficial no responde (pesos por USD). */
+    fallbackUsdRate: number
+    /** Planes que generan comisión. Vacío = todos. */
+    eligiblePlans: string[]
+  }
   /** Configuración global de Kripton */
   kripton: {
     enabled: boolean
@@ -84,6 +91,10 @@ const PlatformConfigSchema = new Schema<IPlatformConfig>(
       platformFeePercent: { type: Number, default: 5 },
     },
     /** Configuración global de Kripton */
+    influencers: {
+      fallbackUsdRate: { type: Number, default: 1600, min: 1 },
+      eligiblePlans: { type: [String], default: [] },
+    },
     kripton: {
       enabled:                { type: Boolean, default: false },
       defaultCryptoNetworkId: { type: Number, default: null },

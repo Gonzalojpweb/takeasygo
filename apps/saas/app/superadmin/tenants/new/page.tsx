@@ -1,6 +1,7 @@
 import { connectDB } from '@/lib/mongoose'
 import Tenant from '@/models/Tenant'
 import Organization from '@/models/Organization'
+import Influencer from '@/models/Influencer'
 import QuickTenantForm from '@/components/superadmin/QuickTenantForm'
 
 export const dynamic = 'force-dynamic'
@@ -9,9 +10,10 @@ export const dynamic = 'force-dynamic'
 // layout de /superadmin y, de nuevo, POST /api/superadmin/tenants/provision.
 export default async function NewTenantPage() {
   await connectDB()
-  const [tenants, organizations] = await Promise.all([
+  const [tenants, organizations, influencers] = await Promise.all([
     Tenant.find({ isActive: true, status: { $ne: 'deleted' } }).select('name slug').sort({ name: 1 }).lean<{ _id: unknown; name: string; slug: string }[]>(),
     Organization.find({ status: 'active' }).select('name').sort({ name: 1 }).lean<{ _id: unknown; name: string }[]>(),
+    Influencer.find({ status: 'active' }).select('name code').sort({ name: 1 }).lean<{ _id: unknown; name: string; code: string }[]>(),
   ])
   return (
     <div className="space-y-4">
@@ -22,6 +24,7 @@ export default async function NewTenantPage() {
       <QuickTenantForm
         tenants={tenants.map(t => ({ id: String(t._id), name: t.name, slug: t.slug }))}
         organizations={organizations.map(o => ({ id: String(o._id), name: o.name }))}
+        influencers={influencers.map(i => ({ id: String(i._id), name: i.name, code: i.code }))}
       />
     </div>
   )

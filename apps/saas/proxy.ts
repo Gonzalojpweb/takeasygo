@@ -25,6 +25,9 @@ const EXCLUDED_PATHS = [
   '/sso-callback',
   '/seller',
   '/api/seller',
+  // Influencers (04/12/2026): su panel y su link no son un comercio.
+  '/influencer',
+  '/r/',
   // Multi-marca PR 9b: panel de organización (no es un comercio).
   '/grupo',
   '/api/grupo',

@@ -1,3 +1,4 @@
+import { runAfterResponse } from '@/lib/after-response'
 import { NextRequest, NextResponse } from 'next/server'
 import { connectDB } from '@/lib/mongoose'
 import { auth } from '@/lib/auth'
@@ -319,6 +320,13 @@ export async function GET(request: NextRequest) {
     const lockTenant = await Tenant.findOne({ slug: tenantSlug }).select('_id').lean<{ _id: string }>()
     if (lockTenant) {
       await setSplitLock(lockTenant._id, true, claimedLinkId ? `link:${claimedLinkId}` : (sessionUser?.email ?? sessionUser?.role ?? 'admin'))
+      // Influencers (04/12/2026): con Mercado Pago conectado, el comercio puede
+      // pasar a «instalado» (si ya está aprobado y la cuenta es real). Nunca tira.
+      const tenantIdForInfluencer = String(lockTenant._id)
+      runAfterResponse('influencers: instalación por Mercado Pago', async () => {
+        const { refreshInstallStatusSafe } = await import('@/lib/influencers/service')
+        await refreshInstallStatusSafe(tenantIdForInfluencer)
+      })
     }
 
     if (viaLink) return linkResult('ok')
