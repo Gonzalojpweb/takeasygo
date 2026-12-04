@@ -5,7 +5,7 @@ import Order from '@/models/Order'
 import StoreItem from '@/models/StoreItem'
 import StoreRedemption from '@/models/StoreRedemption'
 import { syncWalletPoints } from '@/lib/walletService'
-import { toPesos, evaluateRewardRedemption, computeMicroAdvance } from '@takeasygo/business'
+import { evaluateRewardRedemption, computeMicroAdvance } from '@takeasygo/business'
 
 /**
  * Get the loyalty points config for a specific location.
@@ -24,65 +24,11 @@ export async function getPointsConfigForLocation(
   return config?.pointsConfig || tenant.pointsConfig
 }
 
-export function calculatePointsBreakdown(orderTotal: number, pointsConfig: any): { basePoints: number; microBonus: number; total: number } {
-  if (!pointsConfig) {
-    pointsConfig = {
-      enabled: true,
-      mode: 'fixed_per_currency',
-      pointsPerCurrency: 0.1,
-      pointsPercentage: 10,
-      pointsPerOrder: 0,
-      minOrderForPoints: 0,
-    }
-  }
-
-  const isEnabled = pointsConfig?.enabled === true || pointsConfig?.enabled === 'true'
-  if (!isEnabled) return { basePoints: 0, microBonus: 0, total: 0 }
-
-  // orderTotal llega en centavos (post money-migration); la config y los
-  // puntos se manejan en pesos, así que convertimos antes de calcular.
-  const orderTotalPesos = toPesos(orderTotal)
-
-  if (orderTotalPesos < (pointsConfig.minOrderForPoints || 0)) {
-    return { basePoints: 0, microBonus: 0, total: 0 }
-  }
-
-  const mode = pointsConfig.mode || 'fixed_per_currency'
-  const pointsPerCurrency = pointsConfig.pointsPerCurrency ?? 0.1
-  const pointsPercentage = pointsConfig.pointsPercentage ?? 10
-
-  let rawBase = 0
-  if (mode === 'fixed_per_currency') {
-    rawBase = orderTotalPesos * pointsPerCurrency
-  } else if (mode === 'percentage') {
-    rawBase = orderTotalPesos * pointsPercentage / 100
-  } else if (mode === 'hybrid') {
-    rawBase = (orderTotalPesos * pointsPerCurrency) + (orderTotalPesos * pointsPercentage / 100)
-  }
-
-  const basePoints = Math.floor(rawBase)
-  const fractionalRemainder = rawBase - basePoints
-
-  // El micro-bonus es el residuo flotante redondeado, aplicando el factor asimétrico 0.0575
-  // para que el saldo nunca quede en cero redondo y se sienta como un "premio sorpresa"
-  const microBonusRaw = fractionalRemainder * 0.0575
-  const microBonus = Math.max(1, Math.round(microBonusRaw * 100)) > 50 ? Math.ceil(fractionalRemainder) : Math.floor(fractionalRemainder)
-  // Si el residuo es significativo (≥0.5), se premia con 1 punto extra; si no, 0
-  const microBonusFinal = microBonus > 0 ? microBonus : (fractionalRemainder >= 0.5 ? 1 : 0)
-
-  const fixedPoints = pointsConfig.pointsPerOrder || 0
-  const total = basePoints + microBonusFinal + fixedPoints
-
-  return {
-    basePoints,
-    microBonus: microBonusFinal,
-    total: Math.max(0, total),
-  }
-}
-
-export function calculatePoints(orderTotal: number, pointsConfig: any): number {
-  return calculatePointsBreakdown(orderTotal, pointsConfig).total
-}
+// 03/12/2026: la cuenta de puntos vive en lib/loyalty-points (pura, sin base
+// de datos) para que la carta y el checkout muestren «Ganá hasta X puntos» con
+// la MISMA regla que acredita el server. Se re-exporta para no romper imports.
+import { calculatePointsBreakdown, calculatePoints } from './loyalty-points'
+export { calculatePointsBreakdown, calculatePoints }
 
 export async function validateCheckoutRewards(
   member: any,

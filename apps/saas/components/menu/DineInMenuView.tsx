@@ -28,6 +28,7 @@ import ComboCarousel, { type PublicCombo, type ComboCarouselSettings } from '@/c
 import MenuClosing from '@/components/menu/MenuClosing'
 import { categoryHasItems } from '@/lib/menu/has-items'
 import { menuHref } from '@/lib/menu/location-ref'
+import { useClubPointsRule } from '@/components/menu/club/EarnPoints'
 
 interface Props {
   tenant: any
@@ -112,6 +113,8 @@ export default function DineInMenuView({ tenant, location, menu, bestSellers, li
 
   const mounted = useSyncExternalStore(() => () => {}, () => true, () => false)
   const [dark, setDark] = useState(false)
+  // «Ganá hasta X puntos» en la personalización (03/12/2026; promo por unidades: no aplica).
+  const clubPointsRule = useClubPointsRule(tenant.slug, location._id)
   const [locale, setLocale] = useState<'es' | 'en'>('es')
   const [activeLegal, setActiveLegal] = useState<'terminos' | 'privacidad' | null>(null)
   const [translating, setTranslating] = useState(false)
@@ -1033,6 +1036,7 @@ export default function DineInMenuView({ tenant, location, menu, bestSellers, li
           hideQuantity={!!promoUnitFlow}
           unitLabel={promoUnitFlow ? `Unidad ${promoUnitFlow.currentUnit} de ${promoUnitFlow.totalUnits}` : undefined}
           optionImageRegistry={menu.optionImageRegistry}
+          pointsConfig={promoUnitFlow ? null : clubPointsRule?.config ?? null}
         />
       )}
 

@@ -37,6 +37,7 @@ interface Props {
 const SOURCE_LABELS: Record<string, string> = {
   upsell_sheet: 'Sugerencia',
   checkout_banner: 'Banner',
+  checkout_combos: 'Combinados en checkout',
   best_sellers: 'Catálogo',
 }
 

@@ -17,6 +17,8 @@ import UpsellSheet from '@/components/menu/UpsellSheet'
 import { PromotionCard, PromotionCarousel } from '@/components/menu/PromotionCard'
 import { resolveSlotCustomizationMode, type SlotCustomizationMode } from '@/lib/promotion-helpers'
 import ClubPointsCard, { type IdentifiedMember } from '@/components/menu/club/ClubPointsCard'
+import { EarnPoints, useClubPointsRule } from '@/components/menu/club/EarnPoints'
+import { orderPointsPreview } from '@/lib/loyalty-points'
 import { CategoryItemsLayout } from '@/components/menu/items/CategoryItemsLayout'
 import { TakeawayItemCard } from '@/components/menu/items/TakeawayItemCard'
 import { resolveCategoryLayout, resolveSubcategoryLayout, findAnchorCategoryId, type CategoryLayout } from '@/lib/menu-layout'
@@ -237,6 +239,7 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
   const [likesOrderId, setLikesOrderId] = useState<string | null>(null)
   const [likesToken, setLikesToken] = useState<string | null>(null)
   const [likedItems, setLikedItems] = useState<Set<string>>(new Set())
+  const clubPointsRule = useClubPointsRule(tenant.slug, location._id)
   const [likesLoading, setLikesLoading] = useState<Set<string>>(new Set())
   const [showStories, setShowStories] = useState(false)
   const [appStories, setAppStories] = useState<AppStoryItem[]>([])
@@ -1252,21 +1255,7 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
       sessionStorage.setItem('businessPaymentMode', businessPaymentMode ?? '')
     }
 
-    // Pre-checkout upsell: ítems destacados fuera del carrito sin grupos requeridos
-    const cartIds = new Set(cart.map(i => i.menuItemId))
-    const hints = categories
-      .flatMap((cat: any) => [
-        ...(cat.items ?? []),
-        ...(cat.subcategories ?? []).flatMap((s: any) => s.items ?? [])
-      ])
-      .filter((i: any) =>
-        i.isAvailable &&
-        i.isFeatured &&
-        !cartIds.has(String(i._id)) &&
-        !(i.customizationGroups ?? []).some((g: any) => g.required)
-      )
-      .slice(0, 2)
-    sessionStorage.setItem('upsellHints', JSON.stringify(hints))
+    // 03/12/2026: el checkout arma «Lo que otros combinaron con tu pedido» con lo que hay en el carrito.
 
     router.push(menuHref(tenant.slug, location, `${mode}/checkout`))
   }
@@ -1286,6 +1275,8 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
     return sum + (list > i.price ? list : i.price) * i.quantity
   }, 0)
   const savings = Math.max(0, originalTotal - totalPrice)
+  // «Ganá hasta X puntos» (03/12/2026): se acumula a medida que se suman productos.
+  const cartPoints = isAdminCorp ? null : orderPointsPreview(totalPrice, clubPointsRule?.config)
 
   function itemTotalQty(menuItemId: string) {
     return cart.filter(i => i.menuItemId === menuItemId).reduce((s, i) => s + i.quantity, 0)
@@ -1863,6 +1854,11 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
                 <div className="text-[11px] leading-tight text-neutral-500">
                   {totalItems} {totalItems === 1 ? t.product : t.products}
                 </div>
+                {cartPoints && !cartPoints.belowMinimum && cartPoints.points >= 1 && (
+                  <motion.div key={cartPoints.points} initial={{ scale: 0.9, opacity: 0.6 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 22 }} className="mt-1 origin-left">
+                    <EarnPoints points={cartPoints.points} primary={primary} bg={bg} text={text} size="xs" />
+                  </motion.div>
+                )}
               </div>
               <button
                 onClick={goToCheckout}
@@ -1909,6 +1905,7 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
           isHalfAndHalf={halfPriceContext?.isHalfAndHalf ?? false}
           halfPriceItems={halfPriceContext?.halfPriceItems ?? []}
           halfPricing={tenant.halfAndHalf?.pricing}
+          pointsConfig={promoSlotSelection ? null : clubPointsRule?.config ?? null}
         />
       )}
 

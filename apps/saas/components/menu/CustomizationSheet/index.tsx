@@ -12,6 +12,7 @@ import VariantPills from './VariantPills'
 import HalfAndHalfStep from './HalfAndHalfStep'
 import CustomizationGroupSection from './CustomizationGroupSection'
 import SheetFooter from './SheetFooter'
+import { itemPoints, type PointsConfigLike } from '@/lib/loyalty-points'
 
 interface VariantInfo {
   _id?: string
@@ -61,6 +62,8 @@ interface Props {
   halfPriceItems?: Array<{ _id: string; name: string; grandePrice: number; halfPrice?: number | null }>
   /** Regla de cobro de la mitad y mitad del comercio (default: la más cara). */
   halfPricing?: HalfAndHalfPricing | string | null
+  /** 03/12/2026: regla de puntos del club; con ella el pie muestra «Ganá hasta X puntos». */
+  pointsConfig?: PointsConfigLike | null
 }
 
 function computeActiveGroups(
@@ -121,6 +124,7 @@ export default function CustomizationSheet({
   isHalfAndHalf = false,
   halfPriceItems = [],
   halfPricing: halfPricingProp,
+  pointsConfig = null,
 }: Props) {
   const halfPricing = normalizeHalfPricing(halfPricingProp)
   /** Lo que aporta cada sabor según la regla (la más cara, promedio o suma de medias). */
@@ -584,6 +588,8 @@ export default function CustomizationSheet({
 
         {/* Sticky footer */}
         <SheetFooter
+          points={itemPoints(unitPrice * quantity, pointsConfig)}
+          textColor={textColor}
           quantity={quantity}
           unitPrice={unitPrice}
           hideQuantity={hideQuantity}

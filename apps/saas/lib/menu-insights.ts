@@ -81,3 +81,26 @@ export async function computeMenuInsights(
 
   return { pairs, totalOrdersAnalyzed: multiItemOrders.length }
 }
+
+/** Vigencia de los pares calculados (se recalculan como mucho 1 vez por día y sede). */
+export const MENU_INSIGHTS_STALE_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Pares de la sede desde la caché (MenuInsights); si no hay o venció, los
+ * calcula y los guarda. Lo usan GET /menu/insights (sugerencias al agregar un
+ * plato) y GET /menu/[locationId]/checkout-combos (03/12/2026).
+ */
+export async function getMenuInsightsPairs(
+  tenantId: mongoose.Types.ObjectId,
+  locationId: mongoose.Types.ObjectId
+): Promise<{ pairs: ICoOccurrencePair[]; totalOrdersAnalyzed: number; computedAt: Date }> {
+  const MenuInsights = (await import('@/models/MenuInsights')).default
+  const cached = await MenuInsights.findOne({ tenantId, locationId }).lean<{ pairs: ICoOccurrencePair[]; totalOrdersAnalyzed: number; computedAt: Date }>()
+  if (cached && Date.now() - new Date(cached.computedAt).getTime() < MENU_INSIGHTS_STALE_MS) {
+    return { pairs: cached.pairs, totalOrdersAnalyzed: cached.totalOrdersAnalyzed, computedAt: cached.computedAt }
+  }
+  const { pairs, totalOrdersAnalyzed } = await computeMenuInsights(tenantId, locationId)
+  const computedAt = new Date()
+  await MenuInsights.findOneAndUpdate({ tenantId, locationId }, { pairs, totalOrdersAnalyzed, computedAt }, { upsert: true })
+  return { pairs, totalOrdersAnalyzed, computedAt }
+}
