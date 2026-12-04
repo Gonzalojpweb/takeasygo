@@ -113,7 +113,7 @@ En el superadmin se ve un **semáforo por cuenta**. Si una falla, el comercio qu
 ### 3.4 Cobro automático de las comisiones de transferencia
 Recomendación en dos capas:
 1. **Wallet Connect** (si Mercado Pago lo habilita): el **lunes** (día de pago) a la mañana se debita de la billetera del comercio el saldo de la semana cerrada, con la vinculación que autorizó una vez. Es el «cobro de su cuenta, previa autorización» literal.
-2. **Compensación en el split** (lo podemos hacer ya, sin trámite): desde el lunes, lo que siga impago se suma al `marketplace_fee` de sus ventas con Mercado Pago, con un **tope por venta** (sugerido 30 % del cobro), hasta saldar. Se usa siempre una cuenta validada en 3.3.
+2. **Compensación en el split** (lo podemos hacer ya, sin trámite): desde el lunes, lo que siga impago se suma al `marketplace_fee` de sus ventas con Mercado Pago, con un **tope por venta** (sugerido 30 %; **definido 20 %** el 04/12/2026), hasta saldar. Se usa siempre una cuenta validada en 3.3.
    - Requiere que el comercio **acepte** la compensación (aceptación con fecha y usuario, como «autorización previa»).
    - Cada pedido registra cuánto compensó, para el ticket semanal y para devoluciones.
 
@@ -167,7 +167,7 @@ Al aprobarse el pago (webhook), la tienda se **reactiva sola** y se avisa.
    - Wallet Connect (débito en cascada de verdad) queda como etapa aparte, para cuando se pueda hacer el alta. **No es bloqueante.**
 2. **Gracia antes de pausar: 48 h.**
 3. **Compensación (descuento de deudas en las ventas con Mercado Pago):**
-   - **Tope: 30 % de cada venta** (confirmado). De una venta de $10.000, como máximo $3.000 van a la deuda y el comercio cobra el resto.
+   - **Tope: 20 % de cada venta** (04/12/2026; antes se había confirmado 30 %). De una venta de $10.000, como máximo $2.000 van a la deuda y el comercio cobra el resto.
    - **Se activa por comercio con un interruptor del superadmin.** Viene **apagado**: sin el interruptor encendido no se descuenta nada, ni comisiones ni suscripción. El porcentaje también queda editable ahí.
    - Al encenderlo, el admin del comercio recibe aviso (panel + mail) y ve la sección explicativa (5.c).
 4. **Monto mensual y día de cobro: los carga el superadmin por comercio.**
@@ -213,7 +213,7 @@ Se ve solo si el superadmin encendió la compensación para ese comercio. Texto 
 
 - **Qué está pasando:** «Tenés $X pendientes con TakeasyGO (comisiones de transferencia y/o tu plan mensual). Para que no tengas que hacer el pago a mano, lo vamos descontando de a poco de tus ventas con Mercado Pago.»
 - **Por qué:** «Así tu tienda sigue funcionando sin cortes y no tenés que acordarte de pagar.»
-- **Cuánto por venta:** «De cada venta con Mercado Pago descontamos como máximo el 30 %. Ejemplo: en una venta de $10.000, hasta $3.000 van a la deuda y $7.000 te llegan a vos.»
+- **Cuánto por venta:** «De cada venta con Mercado Pago descontamos como máximo el 20 %. Ejemplo: en una venta de $10.000, hasta $2.000 van a la deuda y $8.000 te llegan a vos.»
 - **Tu cuenta, en números:**
   - Deuda al empezar: $X
   - Ya descontado: $Y (en N ventas)

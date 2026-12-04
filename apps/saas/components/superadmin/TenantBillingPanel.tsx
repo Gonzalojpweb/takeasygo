@@ -84,7 +84,7 @@ export default function TenantBillingPanel({ tenantId }: { tenantId: string }) {
   const [amount, setAmount] = useState('')
   const [autoCharge, setAutoCharge] = useState(false)
   const [compOn, setCompOn] = useState(false)
-  const [compPercent, setCompPercent] = useState('30')
+  const [compPercent, setCompPercent] = useState('20')
   const [saving, setSaving] = useState(false)
   const [holdBusy, setHoldBusy] = useState<string | null>(null)
 
@@ -158,7 +158,7 @@ export default function TenantBillingPanel({ tenantId }: { tenantId: string }) {
     )
   }
 
-  const pct = Number(compPercent) || 30
+  const pct = Number(compPercent) || 20
   const example = 10_000
 
   return (

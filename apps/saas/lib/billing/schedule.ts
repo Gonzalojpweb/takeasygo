@@ -15,7 +15,8 @@ export const BILLING_MIN_DAY = 1
 export const BILLING_MAX_DAY = 28
 export const BILLING_REMINDER_LEAD_MS = 24 * 60 * 60 * 1000
 export const BILLING_GRACE_HOURS = 48
-export const COMPENSATION_DEFAULT_MAX_PERCENT = 30
+/** 04/12/2026: 20 % (decisión del dueño; antes 30 %). */
+export const COMPENSATION_DEFAULT_MAX_PERCENT = 20
 
 const pad = (n: number) => String(n).padStart(2, '0')
 

@@ -121,7 +121,7 @@ export interface ITenant extends Document {
      */
     compensation: {
       enabled: boolean
-      /** Máximo de cada venta que puede ir a la deuda. Default 30. @storedAs percent */
+      /** Máximo de cada venta que puede ir a la deuda. Default 20. @storedAs percent */
       maxPercent: number
       enabledAt: Date | null
       enabledBy: string | null
@@ -692,7 +692,7 @@ const TenantSchema = new Schema<ITenant>(
       autoCharge: { type: Boolean, default: false },
       compensation: {
         enabled: { type: Boolean, default: false },
-        maxPercent: { type: Number, default: 30, min: 1, max: 100 },
+        maxPercent: { type: Number, default: 20, min: 1, max: 100 },
         enabledAt: { type: Date, default: null },
         enabledBy: { type: String, default: null },
       },

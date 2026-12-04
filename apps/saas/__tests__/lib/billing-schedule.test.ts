@@ -41,14 +41,14 @@ describe('vencimientos', () => {
 })
 
 describe('validación de lo que carga el superadmin', () => {
-  it('pesos → centavos, día 1–28, compensación 30 % por defecto', () => {
+  it('pesos → centavos, día 1–28, compensación 20 % por defecto', () => {
     expect(sanitizeBillingInput({ chargeDay: '10', monthlyAmount: '60000', autoCharge: true, compensation: { enabled: true } })).toEqual({
-      chargeDay: 10, monthlyAmountCents: 6_000_000, autoCharge: true, compensation: { enabled: true, maxPercent: 30 },
+      chargeDay: 10, monthlyAmountCents: 6_000_000, autoCharge: true, compensation: { enabled: true, maxPercent: 20 },
     })
   })
 
   it('vacío → sin día ni monto, todo apagado', () => {
-    expect(sanitizeBillingInput({})).toEqual({ chargeDay: null, monthlyAmountCents: null, autoCharge: false, compensation: { enabled: false, maxPercent: 30 } })
+    expect(sanitizeBillingInput({})).toEqual({ chargeDay: null, monthlyAmountCents: null, autoCharge: false, compensation: { enabled: false, maxPercent: 20 } })
   })
 
   it('rechaza días fuera de 1–28, montos negativos y topes fuera de 1–100', () => {
