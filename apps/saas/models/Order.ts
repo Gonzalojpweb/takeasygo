@@ -396,6 +396,12 @@ export interface IOrder extends Document {
      */
     deliveryPlatformFeeAmount?: number
     /**
+     * Red de beneficios (03/12/2026): comisión de la red del canje de este
+     * pedido que viajó en el split de Mercado Pago (la paga el comercio
+     * receptor). NO está en platformFeeAmount. @storedAs cents
+     */
+    networkFeeAmount?: number
+    /**
      * 20/11/2026 — base de la comisión a precio de LISTA: suma de los precios
      * de carta de los productos (sin envío). La comisión de TakeasyGO nunca se
      * calcula sobre menos (lib/commission-base). null = pedido anterior. @storedAs cents
@@ -1022,6 +1028,8 @@ const OrderSchema = new Schema(
       merchantSurchargeAmount: { type: Number, default: null, min: 0 },
       /** Comisión de envío de TakeasyGO (incluida en platformFeeAmount). @storedAs cents */
       deliveryPlatformFeeAmount: { type: Number, default: 0, min: 0 },
+      /** Comisión de la red cobrada en el split (no incluida en platformFeeAmount). @storedAs cents */
+      networkFeeAmount: { type: Number, default: 0, min: 0 },
       /** Productos a precio de lista: piso de la base de la comisión. @storedAs cents */
       commissionListTotal: { type: Number, default: null, min: 0 },
       /** Base sumada por descuentos del comercio (comisión que absorbe el comercio). @storedAs cents */

@@ -99,9 +99,11 @@ export async function generateSettlements(input: { periodStart: Date; actorName:
       continue
     }
     const commissionCents = inserted.reduce((s, e) => s + e.commissionCents, 0)
-    const dueCents = Math.max(0, commissionCents)
+    // Lo que ya entró solo por el split de Mercado Pago no se vuelve a cobrar.
+    const autoCollectedCents = Math.min(Math.max(0, commissionCents), await autoCollectedFor(inserted.map(e => e._id)))
+    const dueCents = Math.max(0, commissionCents - autoCollectedCents)
     await NetworkSettlement.updateOne({ _id: settlement._id }, {
-      $set: { entries: inserted.length, commissionCents, dueCents, status: dueCents === 0 ? 'paid' : 'issued', paidAt: dueCents === 0 ? now : null },
+      $set: { entries: inserted.length, commissionCents, autoCollectedCents, dueCents, status: dueCents === 0 ? 'paid' : 'issued', paidAt: dueCents === 0 ? now : null },
     })
     out.settlements++
     out.entries += inserted.length
@@ -109,6 +111,32 @@ export async function generateSettlements(input: { periodStart: Date; actorName:
     await evaluateDebt(receiverId, now)
   }
   return out
+}
+
+/**
+ * Comisión de la red de un canje online para sumar al split de Mercado Pago
+ * (03/12/2026). Nunca más que lo que queda del cobro después de la comisión de
+ * TakeasyGO (MP rechaza un marketplace_fee mayor que el pago).
+ */
+export async function networkCommissionForSplit(ledgerId: string, roomCents: number): Promise<number> {
+  if (!mongoose.isValidObjectId(ledgerId) || !(roomCents > 0)) return 0
+  const e = await NetworkLedgerEntry.findById(ledgerId).select('type commissionCents').lean<{ type: string; commissionCents: number }>()
+  if (!e || e.type !== 'commission' || !(e.commissionCents > 0)) return 0
+  return Math.min(e.commissionCents, roomCents - 1)
+}
+
+/**
+ * De los movimientos de una liquidación, cuánto ya se cobró solo en el split
+ * de Mercado Pago: pedidos online aprobados con esa comisión en el pago.
+ */
+async function autoCollectedFor(entryIds: mongoose.Types.ObjectId[]): Promise<number> {
+  if (entryIds.length === 0) return 0
+  const { default: Order } = await import('@/models/Order')
+  const rows = await Order.aggregate([
+    { $match: { 'networkBenefit.ledgerId': { $in: entryIds.map(String) }, 'payment.status': 'approved', 'payment.networkFeeAmount': { $gt: 0 } } },
+    { $group: { _id: null, total: { $sum: '$payment.networkFeeAmount' } } },
+  ])
+  return rows[0]?.total ?? 0
 }
 
 /** Registra un pago (transferencia o efectivo) de una liquidación. */

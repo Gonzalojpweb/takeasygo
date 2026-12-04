@@ -10,6 +10,7 @@ import { rateLimit } from '@/lib/rateLimit'
 import { createPaymentPreferenceSchema } from '@/lib/schemas'
 import { calculateFinalTotal } from '@/lib/pricing'
 import { resolveMpCommission } from '@/lib/commission-rules'
+import { networkCommissionForSplit } from '@/lib/network/settlements'
 import { revertRewardRedemptions } from '@/lib/loyalty'
 import { toPesos } from '@takeasygo/business'
 import { getMpAccountForLocation, isOAuthValid } from '@/lib/mercadopago'
@@ -149,7 +150,19 @@ if (!success) {
       order.payment.mpAccountId = account.accountId || null
       paymentDirty = true
     }
+    // Red de beneficios (03/12/2026): la comisión del canje de este pedido la
+    // paga el comercio receptor y viaja en el mismo split (se registra aparte:
+    // la liquidación semanal descuenta lo cobrado así).
+    let networkFee = 0
+    if (marketplaceFee !== undefined && order.networkBenefit?.ledgerId) {
+      networkFee = await networkCommissionForSplit(order.networkBenefit.ledgerId, order.total - marketplaceFee)
+    }
+    if ((order.payment.networkFeeAmount ?? 0) !== networkFee) {
+      order.payment.networkFeeAmount = networkFee
+      paymentDirty = true
+    }
     if (paymentDirty) await order.save()
+    const splitFee = marketplaceFee !== undefined ? marketplaceFee + networkFee : undefined
 
     // ── Crear preferencia, con rollback si falla ────────────────────────────
     // La orden YA existe (se creó antes, en POST /orders). Si la preferencia
@@ -187,9 +200,9 @@ if (!success) {
           external_reference: safeRef,
           notification_url: `${baseUrl}/api/webhooks/mercadopago/${tenantSlug}?account=${account.accountId}`,
           // Marketplace split — only when OAuth authorized
-          ...(marketplaceFee !== undefined ? {
+          ...(splitFee !== undefined ? {
             marketplace: 'takeasygo',
-            marketplace_fee: toPesos(marketplaceFee),
+            marketplace_fee: toPesos(splitFee),
           } : {}),
         }
       })

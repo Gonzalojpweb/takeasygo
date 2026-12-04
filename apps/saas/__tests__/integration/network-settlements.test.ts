@@ -125,3 +125,21 @@ describe('control de deuda', () => {
     expect(m.receiverSuspension).toMatchObject({ by: 'SA test' })
   })
 })
+
+// 03/12/2026: comisión de la red cobrada sola en el split de Mercado Pago.
+describe('split de Mercado Pago', () => {
+  it('lo cobrado en el split de un pedido aprobado no se vuelve a liquidar; sin aprobar sí', async () => {
+    const { default: Order } = await import('@/models/Order')
+    const { networkCommissionForSplit } = await import('@/lib/network/settlements')
+    const paid = await entry(a, 40_000)
+    const unpaid = await entry(a, 10_000)
+    expect(await networkCommissionForSplit(String(paid._id), 1_000_000)).toBe(40_000)
+    expect(await networkCommissionForSplit(String(paid._id), 30_000)).toBe(29_999) // tope: lo que queda del cobro
+    const base = { tenantId: a._id, locationId: new mongoose.Types.ObjectId(), status: 'confirmed', orderMode: 'takeaway', items: [], subtotal: 1, total: 1, platformFeeAmount: 0, customer: { name: 'x' } }
+    await Order.collection.insertOne({ ...base, orderNumber: 'S-1', networkBenefit: { benefitId: 'b1', ledgerId: String(paid._id), title: 't', discountCents: 1 }, payment: { method: 'mercadopago', status: 'approved', networkFeeAmount: 40_000 } })
+    await Order.collection.insertOne({ ...base, orderNumber: 'S-2', networkBenefit: { benefitId: 'b2', ledgerId: String(unpaid._id), title: 't', discountCents: 1 }, payment: { method: 'mercadopago', status: 'pending', networkFeeAmount: 10_000 } })
+    await generateSettlements({ periodStart: thisWeek(), actorName: 'SA', now: afterWeek() })
+    const s = await NetworkSettlement.findOne({ receiverTenantId: a._id }).lean() as any
+    expect(s).toMatchObject({ commissionCents: 50_000, autoCollectedCents: 40_000, dueCents: 10_000, status: 'issued' })
+  })
+})
