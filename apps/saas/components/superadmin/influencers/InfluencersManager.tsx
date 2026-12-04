@@ -231,7 +231,7 @@ function AssignPanel({ influencers, onClose, onDone }: { influencers: Row[]; onC
         <label className="space-y-1"><span className={label}>Influencer</span>
           <select className={field} value={f.influencerId} onChange={e => setF({ ...f, influencerId: e.target.value })}>{influencers.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
         </label>
-        <label className="space-y-1"><span className={label}>Slug del comercio</span><input className={field} value={f.tenantSlug} onChange={e => setF({ ...f, tenantSlug: e.target.value })} placeholder="ej. marino-pizzas" required /></label>
+        <label className="space-y-1"><span className={label}>Slug del comercio</span><input className={field} value={f.tenantSlug} onChange={e => setF({ ...f, tenantSlug: e.target.value })} placeholder="ej. pizzeria-del-centro" required /></label>
         <label className="space-y-1"><span className={label}>Motivo</span><input className={field} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="Ej: pasó el contacto por WhatsApp" required minLength={3} /></label>
       </div>
       <p className="text-xs text-muted-foreground">Gana el primero: si el comercio ya tiene un influencer, no se reasigna. El influencer lo ve como «asignado por TakeasyGO».</p>
