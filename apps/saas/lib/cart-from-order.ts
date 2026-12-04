@@ -104,7 +104,18 @@ export function orderItemsToCartItems(items: StoredOrderItem[]): CartItem[] {
       ) {
         cartItem._itemName = item.name.slice(item.promotionTitle.length + 3)
       }
-      if (item.selectedVariant) cartItem.selectedVariant = item.selectedVariant
+      if (item.selectedVariant) {
+        // Campos explícitos: puede venir como subdocumento de Mongoose. El pedido
+        // guarda variantId como null sin catálogo; el carrito lo espera ausente.
+        const v = item.selectedVariant
+        cartItem.selectedVariant = {
+          name: v.name,
+          price: v.price,
+          ...(v.takeawayPrice !== undefined ? { takeawayPrice: v.takeawayPrice } : {}),
+          ...(v.businessPrice !== undefined ? { businessPrice: v.businessPrice } : {}),
+          ...(v.variantId ? { variantId: v.variantId } : {}),
+        }
+      }
       // `addedFrom` es un string libre en el pedido, pero el carrito espera un
       // conjunto cerrado de orígenes. Un valor desconocido no se propaga.
       if (item.addedFrom && ADDED_FROM_VALUES.includes(item.addedFrom)) {
