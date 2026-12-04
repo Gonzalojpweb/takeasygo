@@ -39,13 +39,21 @@ const TONE: Record<Status, string> = {
 export default function InfluencerDetail({ id }: { id: string }) {
   const [data, setData] = useState<Data | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const load = useCallback(async () => {
-    const res = await fetch(`/api/superadmin/influencers/${id}`, { cache: 'no-store' })
-    const body = await res.json().catch(() => ({}))
-    if (res.ok) setData(body)
-    else toast.error(body.error ?? 'No se pudo cargar')
-  }, [id])
-  useEffect(() => { load() }, [load])
+  // Recarga: cambia la versión y el effect vuelve a pedir los datos.
+  const [version, setVersion] = useState(0)
+  const load = useCallback(async () => setVersion(v => v + 1), [])
+  useEffect(() => {
+    let alive = true
+    fetch(`/api/superadmin/influencers/${id}`, { cache: 'no-store' })
+      .then(async res => ({ ok: res.ok, body: await res.json().catch(() => ({})) }))
+      .then(({ ok, body }) => {
+        if (!alive) return
+        if (ok) setData(body)
+        else toast.error(body.error ?? 'No se pudo cargar')
+      })
+      .catch(() => alive && toast.error('No se pudo cargar'))
+    return () => { alive = false }
+  }, [id, version])
 
   const act = async (rowId: string, payload: Record<string, unknown>, ok: string) => {
     setBusy(rowId)

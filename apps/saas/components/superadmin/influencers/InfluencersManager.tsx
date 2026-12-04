@@ -23,13 +23,21 @@ export default function InfluencersManager() {
   const [showSettings, setShowSettings] = useState(false)
   const [showAssign, setShowAssign] = useState(false)
 
-  const load = useCallback(async () => {
-    const res = await fetch('/api/superadmin/influencers', { cache: 'no-store' })
-    const data = await res.json().catch(() => ({}))
-    if (res.ok) setRows(data.influencers)
-    else toast.error(data.error ?? 'No se pudieron cargar los influencers')
-  }, [])
-  useEffect(() => { load() }, [load])
+  // Recarga: cambia la versión y el effect vuelve a pedir los datos.
+  const [version, setVersion] = useState(0)
+  const load = useCallback(() => setVersion(v => v + 1), [])
+  useEffect(() => {
+    let alive = true
+    fetch('/api/superadmin/influencers', { cache: 'no-store' })
+      .then(async res => ({ ok: res.ok, data: await res.json().catch(() => ({})) }))
+      .then(({ ok, data }) => {
+        if (!alive) return
+        if (ok) setRows(data.influencers)
+        else toast.error(data.error ?? 'No se pudieron cargar los influencers')
+      })
+      .catch(() => alive && toast.error('No se pudieron cargar los influencers'))
+    return () => { alive = false }
+  }, [version])
 
   const totals = (rows ?? []).reduce((t, r) => ({
     installed: t.installed + (r.stats?.installed ?? 0),
@@ -51,7 +59,7 @@ export default function InfluencersManager() {
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setShowSettings(v => !v)} className="inline-flex min-h-11 items-center gap-2 rounded-2xl border-2 border-border/60 px-4 text-sm font-semibold"><Settings2 size={16} /> Condiciones</button>
           <button type="button" onClick={() => setShowAssign(v => !v)} className="inline-flex min-h-11 items-center gap-2 rounded-2xl border-2 border-border/60 px-4 text-sm font-semibold"><Plus size={16} /> Asignar comercio</button>
-          <a href="/api/superadmin/influencers/export" className="inline-flex min-h-11 items-center gap-2 rounded-2xl border-2 border-border/60 px-4 text-sm font-semibold"><Download size={16} /> Exportar</a>
+          <button type="button" onClick={() => window.location.assign('/api/superadmin/influencers/export')} className="inline-flex min-h-11 items-center gap-2 rounded-2xl border-2 border-border/60 px-4 text-sm font-semibold"><Download size={16} /> Exportar</button>
           <button type="button" onClick={() => setCreating(true)} className="inline-flex min-h-11 items-center gap-2 rounded-2xl bg-primary px-4 text-sm font-bold text-primary-foreground"><UserPlus size={16} /> Nuevo influencer</button>
         </div>
       </header>
