@@ -1,13 +1,42 @@
 'use client'
+/* eslint-disable @typescript-eslint/no-explicit-any -- platos crudos de la carta pública, como en CheckoutContext */
 
+import { useState } from 'react'
+import { toast } from 'sonner'
 import { useCheckout } from '@/contexts/CheckoutContext'
 import { toPesos } from '@takeasygo/business/browser'
+import CheckoutCombos from '@/components/menu/CheckoutCombos'
+import CustomizationSheet from '@/components/menu/CustomizationSheet'
+import { EarnPoints } from '@/components/menu/club/EarnPoints'
+import { itemPoints, orderPointsPreview } from '@/lib/loyalty-points'
+import type { CartItem } from '@/types/cart'
 
 export default function OrderSummaryWithUpsell() {
-const { state, subtotal, baseTotal, increaseQty, decreaseQty, removeItem, addHintToCart, discountAmount, rewardStoreItems, toggleReward, hiddenRewardClaims, clubDiscount, clubDiscountAmount } = useCheckout()
-const { cart, upsellHints, activeQrPromo, deliveryMode, deliveryQuote } = state
+const { state, subtotal, baseTotal, increaseQty, decreaseQty, discountAmount, rewardStoreItems, toggleReward, hiddenRewardClaims, clubDiscount, clubDiscountAmount, comboMenu, annotateForCheckout, comboPrice, addComboToCart, addCustomizedComboToCart } = useCheckout()
+const { cart, activeQrPromo, deliveryMode, deliveryQuote, loyaltyConfig, tenantSlug, locationId } = state
 // Los premios se listan en su propia caja (abajo), no como renglones con cantidad.
 const menuCartLines = cart.filter(i => i.type !== 'reward')
+
+// 03/12/2026 — «Lo que otros combinaron con tu pedido» + «Ganá hasta X puntos».
+const [comboCustomizing, setComboCustomizing] = useState<any | null>(null)
+const [brand, setBrand] = useState({ primary: '#f74211', bg: '#ffffff', text: '#1a1a1a' })
+const pointsConfig = loyaltyConfig?.enabled && loyaltyConfig.pointsConfig ? loyaltyConfig.pointsConfig : null
+// Puntos sobre los productos (sin envío ni recargos), como acredita el server.
+const orderPoints = orderPointsPreview(Math.max(0, subtotal - discountAmount - clubDiscountAmount), pointsConfig)
+
+function handleComboAdd(item: any) {
+  addComboToCart(item)
+  toast.success(`${item.name} agregado`)
+}
+function handleComboCustomize(rawItem: any) {
+  const item = annotateForCheckout(rawItem)
+  setComboCustomizing({ ...item, price: comboPrice(rawItem), variants: item.variants ?? [] })
+}
+function handleComboConfirm(cartItem: CartItem) {
+  addCustomizedComboToCart(cartItem)
+  setComboCustomizing(null)
+  toast.success(`${cartItem.name} agregado`)
+}
 
 if (cart.length === 0) {
   return (
@@ -74,6 +103,10 @@ return (
                 {!item.customizationSummary && item.selectedVariant && (
                   <p className="text-xs text-zinc-400 break-words mt-0.5">{item.selectedVariant.name}</p>
                 )}
+                {(() => {
+                  const pts = itemPoints(item.price * item.quantity, pointsConfig)
+                  return pts != null ? <EarnPoints points={pts} primary={brand.primary} bg={brand.bg} text={brand.text} prefix="+" size="xs" className="mt-1" /> : null
+                })()}
               </div>
 
               <span className="text-sm font-semibold text-zinc-800 flex-shrink-0 pt-0.5">
@@ -158,35 +191,46 @@ return (
           <span>Total</span>
           <span>${toPesos(baseTotal).toLocaleString('es-AR')}</span>
         </div>
+        {orderPoints && (
+          <div className="flex justify-end pt-0.5">
+            {orderPoints.belowMinimum ? (
+              <p className="text-xs text-zinc-500">
+                Sumá puntos en {loyaltyConfig?.clubName || 'el Club'} desde <b className="text-zinc-700">${toPesos(orderPoints.minimumCents).toLocaleString('es-AR')}</b>
+              </p>
+            ) : (
+              <EarnPoints points={orderPoints.points} primary={brand.primary} bg={brand.bg} text={brand.text} prefix="Con este pedido ganás hasta" size="md" />
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Upsell */}
-      {upsellHints.length > 0 && (
-        <div className="mt-4 rounded-2xl border border-zinc-100 overflow-hidden">
-          <p className="px-4 py-2.5 text-xs font-bold text-zinc-400 uppercase tracking-widest bg-zinc-50">
-            ¿Agregás algo más?
-          </p>
-          <div className="divide-y divide-zinc-100">
-            {upsellHints.map(item => (
-              <div key={item._id} className="flex items-center gap-3 px-4 py-3">
-                {item.imageUrl && (
-                  <img src={item.imageUrl} alt={item.name} className="w-12 h-12 object-cover rounded-xl flex-shrink-0" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-zinc-700 truncate">{item.name}</p>
-                  <p className="text-sm font-bold text-zinc-900">${toPesos(item.price).toLocaleString('es-AR')}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => addHintToCart(item)}
-                  className="w-8 h-8 rounded-full bg-zinc-900 text-white flex items-center justify-center flex-shrink-0"
-                >
-                  <Plus size={15} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
+      {/* «Lo que otros combinaron con tu pedido» (03/12/2026) */}
+      <div className="mt-5">
+        <CheckoutCombos
+          tenantSlug={tenantSlug}
+          locationId={locationId}
+          menuMode="takeaway"
+          menuItems={comboMenu}
+          cartItemIds={menuCartLines.map(l => l.menuItemId).filter((id): id is string => Boolean(id))}
+          pointsConfig={pointsConfig}
+          priceOf={comboPrice}
+          onAdd={handleComboAdd}
+          onCustomize={handleComboCustomize}
+          onBranding={setBrand}
+        />
+      </div>
+
+      {comboCustomizing && (
+        <CustomizationSheet
+          item={comboCustomizing}
+          onConfirm={handleComboConfirm}
+          onClose={() => setComboCustomizing(null)}
+          primaryColor={brand.primary}
+          bgColor={brand.bg}
+          textColor={brand.text}
+          mode="takeaway"
+          pointsConfig={pointsConfig}
+        />
       )}
     </div>
   )

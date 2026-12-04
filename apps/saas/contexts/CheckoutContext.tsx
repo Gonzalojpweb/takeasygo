@@ -20,6 +20,9 @@ import {
 } from '@/lib/cart-items'
 import { evaluateRewardRedemption } from '@takeasygo/business'
 import { readClubPhoneForCheckout } from '@/lib/cart-restore-client'
+import { isAvailableNow } from '@/lib/availability'
+import type { PointsConfigLike } from '@/lib/loyalty-points'
+import type { ComboMenuEntry } from '@/components/menu/CheckoutCombos'
 
 export interface DeliveryAddress {
   street: string
@@ -48,7 +51,7 @@ export interface LoyaltyConfig {
   welcomeMessage: string
   sosLimit?: number
   sosMaxLimit?: number
-  pointsConfig?: {
+  pointsConfig?: PointsConfigLike & {
     pointsRedemptionValue: number
     redemptionEnabled: boolean
   }
@@ -101,7 +104,6 @@ export interface CheckoutState {
   locationPath: string
   tenantName: string
   cart: CartItem[]
-  upsellHints: any[]
   loading: boolean
   form: {
     name: string
@@ -189,7 +191,6 @@ type CheckoutAction =
   | { type: 'SET_DELIVERY_ADDRESS'; address: Partial<DeliveryAddress> }
   | { type: 'SET_DELIVERY_QUOTE'; quote: Partial<DeliveryQuote> }
   | { type: 'SET_DELIVERY_CONFIRMED'; confirmed: boolean }
-  | { type: 'SET_UPSERT_HINTS'; hints: any[] }
   | { type: 'SET_POINTS_LOOKUP_LOADING'; loading: boolean }
   | { type: 'SET_PHONE_LOOKUP_SETTLED'; settled: boolean }
   | { type: 'SET_EMAIL_LOOKUP_SETTLED'; settled: boolean }
@@ -210,7 +211,12 @@ interface CheckoutContextValue {
   increaseQty: (cartItemId: string) => void
   decreaseQty: (cartItemId: string) => void
   removeItem: (cartItemId: string) => void
-  addHintToCart: (item: any) => void
+  /** Carta por id (para «Lo que otros combinaron con tu pedido»). */
+  comboMenu: Record<string, ComboMenuEntry>
+  annotateForCheckout: (item: any) => any
+  comboPrice: (item: any) => number
+  addComboToCart: (item: any) => void
+  addCustomizedComboToCart: (cartItem: CartItem) => void
   subtotal: number
   discountAmount: number
   deliveryCost: number
@@ -281,7 +287,6 @@ function reducer(state: CheckoutState, action: CheckoutAction): CheckoutState {
     case 'SET_DELIVERY_ADDRESS': return { ...state, deliveryAddress: { ...state.deliveryAddress, ...action.address } }
     case 'SET_DELIVERY_QUOTE': return { ...state, deliveryQuote: { ...state.deliveryQuote, ...action.quote } }
     case 'SET_DELIVERY_CONFIRMED': return { ...state, deliveryConfirmed: action.confirmed }
-    case 'SET_UPSERT_HINTS': return { ...state, upsellHints: action.hints }
     case 'SET_POINTS_LOOKUP_LOADING': return { ...state, pointsLookupLoading: action.loading }
     case 'SET_PHONE_LOOKUP_SETTLED': return { ...state, phoneLookupSettled: action.settled }
     case 'SET_EMAIL_LOOKUP_SETTLED': return { ...state, emailLookupSettled: action.settled }
@@ -307,7 +312,6 @@ function createInitialState(tenantSlug: string, locationId: string, mode: 'takea
     locationPath: locationPath || locationId,
     tenantName: '',
     cart: [],
-    upsellHints: [],
     loading: false,
     form: { name: '', phone: '', email: '', birthDate: '', notes: '', countryCode: '+54' },
     activeOrderNumber: null,
@@ -437,11 +441,7 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
       sessionStorage.removeItem(`checkoutStep_${tenantSlug}`)
     }
 
-    const hints = sessionStorage.getItem('upsellHints')
-    if (hints) {
-      dispatch({ type: 'SET_UPSERT_HINTS', hints: JSON.parse(hints) })
-      sessionStorage.removeItem('upsellHints')
-    }
+    sessionStorage.removeItem('upsellHints') // banner viejo (antes del 03/12/2026)
 
     // Fetch location config + estimated times
     fetch(`/api/${tenantSlug}/locations/${locationId}`)
@@ -575,6 +575,7 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
 
   // Club Discount: fetch active discount + menu items for scope lookup
   const [menuItemsMap, setMenuItemsMap] = useState<Record<string, { categoryId?: string; subcategoryId?: string }>>({})
+  const [comboMenu, setComboMenu] = useState<Record<string, ComboMenuEntry>>({})
   // 21/11/2026: promos «Descuento %» vigentes, para las sugerencias que se
   // agregan desde el checkout (mismo precio que si vinieran del menú).
   const hintPricingRef = useRef<{ map: Record<string, { categoryId?: string; subcategoryId?: string }>; promos: MenuDiscountPromoLike[] }>({ map: {}, promos: [] })
@@ -594,18 +595,24 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
       dispatch({ type: 'SET_CLUB_DISCOUNT', discount: discountData.discount ?? null })
       // Build lookup map: menuItemId → { categoryId, subcategoryId }
       const map: Record<string, { categoryId?: string; subcategoryId?: string }> = {}
+      // 03/12/2026: carta completa por id para «Lo que otros combinaron con tu pedido».
+      const entries: Record<string, ComboMenuEntry> = {}
       const cats = menuData.menu?.categories ?? []
       for (const cat of cats) {
+        const categoryVisible = cat.isAvailable !== false && isAvailableNow(cat.availabilityMode, cat.availabilitySchedule)
         for (const item of cat.items ?? []) {
           map[item._id] = { categoryId: cat._id }
+          entries[item._id] = { item, categoryId: cat._id, categoryVisible }
         }
         for (const sub of cat.subcategories ?? []) {
           for (const item of sub.items ?? []) {
             map[item._id] = { categoryId: cat._id, subcategoryId: sub._id }
+            entries[item._id] = { item, categoryId: cat._id, subcategoryId: sub._id, categoryVisible: categoryVisible && sub.isAvailable !== false }
           }
         }
       }
       setMenuItemsMap(map)
+      setComboMenu(entries)
     })
   }, [tenantSlug, locationId])
 
@@ -902,12 +909,24 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
     dispatch({ type: 'SET_CART', cart: stateRef.current.cart.filter(i => i.cartItemId !== cartItemId) })
   }, [])
 
-  const addHintToCart = useCallback((rawItem: any) => {
+  /** Plato de la carta con el descuento % que tendría en el menú (online = precio para llevar). */
+  const annotateForCheckout = useCallback((rawItem: any) => {
+    const ref = hintPricingRef.current.map[rawItem._id] ?? {}
+    return annotateMenuItem(rawItem, ref.categoryId, ref.subcategoryId, hintPricingRef.current.promos, 'takeaway')
+  }, [])
+
+  /** Precio que ve el cliente (el menor de sus tamaños, como en la carta). */
+  const comboPrice = useCallback((rawItem: any): number => {
+    const item = annotateForCheckout(rawItem)
+    const variants = item.variants ?? []
+    return variants.length > 0 ? Math.min(...variants.map((v: any) => channelPrice(v, 'takeaway'))) : channelPrice(item, 'takeaway')
+  }, [annotateForCheckout])
+
+  /** «Lo que otros combinaron» (03/12/2026): plato simple, se suma directo al carrito. */
+  const addComboToCart = useCallback((rawItem: any) => {
     const plainId = `${rawItem._id}:plain`
     const prev = stateRef.current
-    // Descuento % de carta vigente (si la promo lo alcanza), como en el menú.
-    const ref = hintPricingRef.current.map[rawItem._id] ?? {}
-    const item = annotateMenuItem(rawItem, ref.categoryId, ref.subcategoryId, hintPricingRef.current.promos, 'takeaway')
+    const item = annotateForCheckout(rawItem)
     const unitPrice = channelPrice(item, 'takeaway')
     const existing = prev.cart.find(i => i.cartItemId === plainId)
     if (existing) {
@@ -919,21 +938,30 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
         cartItemId: plainId,
         menuItemId: item._id,
         name: item.name,
+        imageUrl: item.imageUrl,
         basePrice: unitPrice,
         extraPrice: 0,
         price: unitPrice,
         quantity: 1,
         customizations: [],
         customizationSummary: '',
-        addedFrom: 'checkout_banner' as const,
+        addedFrom: 'checkout_combos' as const,
         type: 'menuItem' as const,
         originalPrice: item.originalPrice,
         takeawayOriginalPrice: item.takeawayOriginalPrice,
         menuDiscount: cartMenuDiscountFor(item, 'takeaway'),
       }] })
     }
-    trackCartAdd({ menuItemId: item._id, name: item.name, price: unitPrice, quantity: 1, hasCustomizations: false, source: 'checkout_banner', locationId: prev.locationId })
-    dispatch({ type: 'SET_UPSERT_HINTS', hints: prev.upsellHints.filter(h => h._id !== item._id) })
+    trackCartAdd({ menuItemId: item._id, name: item.name, price: unitPrice, quantity: 1, hasCustomizations: false, source: 'checkout_combos', locationId: prev.locationId })
+  }, [annotateForCheckout])
+
+  /** «Lo que otros combinaron»: plato ya personalizado en la hoja (lo obligatorio, completo). */
+  const addCustomizedComboToCart = useCallback((cartItem: CartItem) => {
+    const prev = stateRef.current
+    dispatch({ type: 'SET_CART', cart: [...prev.cart, { ...cartItem, addedFrom: 'checkout_combos', type: cartItem.type ?? 'menuItem' }] })
+    if (cartItem.menuItemId) {
+      trackCartAdd({ menuItemId: cartItem.menuItemId, name: cartItem.name, price: cartItem.price, quantity: cartItem.quantity, hasCustomizations: true, source: 'checkout_combos', locationId: prev.locationId })
+    }
   }, [])
 
   /**
@@ -976,7 +1004,8 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
 
   const value: CheckoutContextValue = {
     state, dispatch, steps,
-    increaseQty, decreaseQty, removeItem, addHintToCart,
+    increaseQty, decreaseQty, removeItem,
+    comboMenu, annotateForCheckout, comboPrice, addComboToCart, addCustomizedComboToCart,
     subtotal, discountAmount, deliveryCost, baseTotal, total,
     effectiveTime, delayEnabled, extraMinutes, delayMessage,
     qrEligibleSubtotal,

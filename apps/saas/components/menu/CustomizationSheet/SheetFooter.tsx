@@ -2,8 +2,12 @@
 
 import { Minus, Plus } from 'lucide-react'
 import { toPesos } from '@takeasygo/business/browser'
+import { EarnPoints } from '@/components/menu/club/EarnPoints'
 
 interface SheetFooterProps {
+  /** 03/12/2026: puntos del club que suma esta selección (null = el club no suma puntos). */
+  points?: number | null
+  textColor?: string
   quantity: number
   unitPrice: number
   hideQuantity?: boolean
@@ -18,6 +22,8 @@ interface SheetFooterProps {
 }
 
 export default function SheetFooter({
+  points = null,
+  textColor = '#1a1a1a',
   quantity,
   unitPrice,
   hideQuantity,
@@ -50,6 +56,11 @@ export default function SheetFooter({
         paddingBottom: 'max(12px, env(safe-area-inset-bottom))',
       }}
     >
+      {points != null && points >= 1 && (
+        <div className="mb-2.5 flex justify-center">
+          <EarnPoints points={points} primary={primaryColor} bg={bgColor} text={textColor} size="sm" />
+        </div>
+      )}
       <div className="flex items-center gap-3">
         {/* Quantity stepper */}
         {!hideQuantity && (

@@ -1,12 +1,10 @@
 import { connectDB } from '@/lib/mongoose'
 import Tenant from '@/models/Tenant'
 import Location from '@/models/Location'
-import MenuInsights from '@/models/MenuInsights'
-import { computeMenuInsights } from '@/lib/menu-insights'
+import { getMenuInsightsPairs } from '@/lib/menu-insights'
 import { NextRequest, NextResponse } from 'next/server'
 import mongoose from 'mongoose'
 
-const STALE_MS = 24 * 60 * 60 * 1000 // 24 horas
 
 /**
  * GET /api/[tenant]/menu/insights/[locationId]
@@ -40,26 +38,9 @@ export async function GET(
       return NextResponse.json({ pairs: [], totalOrdersAnalyzed: 0 })
     }
 
-    // Devolver caché si está vigente
-    const cached = await MenuInsights.findOne({ tenantId, locationId: locationObjId }).lean()
-    if (cached && Date.now() - new Date(cached.computedAt).getTime() < STALE_MS) {
-      return NextResponse.json({
-        pairs: cached.pairs,
-        totalOrdersAnalyzed: cached.totalOrdersAnalyzed,
-        computedAt: cached.computedAt,
-      })
-    }
-
-    // Computar fresh
-    const { pairs, totalOrdersAnalyzed } = await computeMenuInsights(tenantId, locationObjId)
-
-    await MenuInsights.findOneAndUpdate(
-      { tenantId, locationId: locationObjId },
-      { pairs, totalOrdersAnalyzed, computedAt: new Date() },
-      { upsert: true },
-    )
-
-    return NextResponse.json({ pairs, totalOrdersAnalyzed, computedAt: new Date() })
+    // Caché de 24 h (lib/menu-insights): la comparte el checkout.
+    const { pairs, totalOrdersAnalyzed, computedAt } = await getMenuInsightsPairs(tenantId, locationObjId)
+    return NextResponse.json({ pairs, totalOrdersAnalyzed, computedAt })
   } catch (error) {
     console.error('[MenuInsights] Error:', error)
     // Falla silenciosamente — el upselling vuelve al fallback de price tiers

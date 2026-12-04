@@ -32,6 +32,11 @@ import { evaluateRewardRedemption } from '@takeasygo/business'
 import { formatDeliveryTimeRange } from '@/lib/delivery-time'
 import OfferChannelNotice, { useOfferChannelConflicts } from './OfferChannelNotice'
 import { computeBenefitDiscount } from '@/lib/network/rules'
+import CheckoutCombos, { type ComboMenuEntry } from './CheckoutCombos'
+import CustomizationSheet from './CustomizationSheet'
+import { EarnPoints } from './club/EarnPoints'
+import { isAvailableNow } from '@/lib/availability'
+import { itemPoints, orderPointsPreview, type PointsConfigLike } from '@/lib/loyalty-points'
 import type { SalesChannel } from '@/lib/sales-channels'
 
 const RETRY_SECONDS = 180
@@ -75,7 +80,7 @@ interface LoyaltyConfig {
   welcomeMessage: string
   sosLimit?: number
   sosMaxLimit?: number
-  pointsConfig?: {
+  pointsConfig?: PointsConfigLike & {
     pointsRedemptionValue: number
     redemptionEnabled: boolean
   }
@@ -127,7 +132,10 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
     return () => { cancelled = true }
   }, [session?.user, tenantSlug])
   const [cart, setCart] = useState<CartItem[]>([])
-  const [upsellHints, setUpsellHints] = useState<any[]>([])
+  // 03/12/2026: «Lo que otros combinaron con tu pedido» (reemplaza al banner de destacados).
+  const [comboMenu, setComboMenu] = useState<Record<string, ComboMenuEntry>>({})
+  const [comboCustomizing, setComboCustomizing] = useState<any | null>(null)
+  const [brandColors, setBrandColors] = useState<{ primary: string; bg: string; text: string }>({ primary: '#f74211', bg: '#ffffff', text: '#1a1a1a' })
   const [loading, setLoading] = useState(false)
   const [form, setForm] = useState({ name: '', phone: '', email: '', birthDate: '', notes: '', countryCode: '+54' })
   const [activeOrderNumber, setActiveOrderNumber] = useState<string | null>(null)
@@ -320,11 +328,7 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
       })
     }
 
-    const hints = sessionStorage.getItem('upsellHints')
-    if (hints) {
-      setUpsellHints(JSON.parse(hints))
-      sessionStorage.removeItem('upsellHints')
-    }
+    sessionStorage.removeItem('upsellHints') // banner viejo (antes del 03/12/2026)
 
     if (mode === 'business') {
       const corporateAccountId = sessionStorage.getItem('businessCorporateAccountId')
@@ -560,11 +564,20 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
       fetch(`/api/${tenantSlug}/menu?locationId=${locationId}`).then(r => (r.ok ? r.json() : { menu: null })).catch(() => ({ menu: null })),
     ]).then(([promoData, menuData]) => {
       const map: Record<string, { categoryId?: string; subcategoryId?: string }> = {}
+      const entries: Record<string, ComboMenuEntry> = {}
       for (const cat of menuData.menu?.categories ?? []) {
-        for (const it of cat.items ?? []) map[it._id] = { categoryId: cat._id }
-        for (const sub of cat.subcategories ?? []) for (const it of sub.items ?? []) map[it._id] = { categoryId: cat._id, subcategoryId: sub._id }
+        const categoryVisible = cat.isAvailable !== false && isAvailableNow(cat.availabilityMode, cat.availabilitySchedule)
+        for (const it of cat.items ?? []) {
+          map[it._id] = { categoryId: cat._id }
+          entries[it._id] = { item: it, categoryId: cat._id, categoryVisible }
+        }
+        for (const sub of cat.subcategories ?? []) for (const it of sub.items ?? []) {
+          map[it._id] = { categoryId: cat._id, subcategoryId: sub._id }
+          entries[it._id] = { item: it, categoryId: cat._id, subcategoryId: sub._id, categoryVisible: categoryVisible && sub.isAvailable !== false }
+        }
       }
       hintPricingRef.current = { map, promos: promoData.promotions ?? [] }
+      setComboMenu(entries)
     })
   }, [tenantSlug, locationId, mode])
 
@@ -602,6 +615,8 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
   const rewardPointsTotal = sumRewardPoints(cart)
   // El resumen de líneas muestra solo platos; los premios van en su propia caja.
   const menuCartLines = cart.filter(i => i.type !== 'reward')
+  // «Ganá hasta X puntos» (03/12/2026): la regla del club, solo si el club suma puntos.
+  const clubPointsConfig: PointsConfigLike | null = loyaltyConfig?.enabled && loyaltyConfig.pointsConfig ? loyaltyConfig.pointsConfig : null
 
   const rewardNeedsAdvance = rewardLines.length > 0 && loyaltyMember
     ? loyaltyMember.points < rewardPointsTotal
@@ -693,11 +708,26 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
     setCart(prev => prev.filter(i => !cartItemIds.includes(i.cartItemId)))
   }
 
-  function addHintToCart(rawItem: any) {
-    const plainId = `${rawItem._id}:plain`
+  /** Plato de la carta con el descuento % que tendría en el menú, en la modalidad del pedido. */
+  function annotateForCheckout(rawItem: any) {
     const menuMode = mode === 'delivery' ? 'takeaway' : mode
     const ref = hintPricingRef.current.map[rawItem._id] ?? {}
-    const item = annotateMenuItem(rawItem, ref.categoryId, ref.subcategoryId, hintPricingRef.current.promos, menuMode)
+    return annotateMenuItem(rawItem, ref.categoryId, ref.subcategoryId, hintPricingRef.current.promos, menuMode)
+  }
+
+  /** Precio que ve el cliente (el menor de sus tamaños, como en la carta). */
+  function comboPrice(rawItem: any): number {
+    const menuMode = mode === 'delivery' ? 'takeaway' : mode
+    const item = annotateForCheckout(rawItem)
+    const variants = item.variants ?? []
+    return variants.length > 0 ? Math.min(...variants.map((v: any) => channelPrice(v, menuMode))) : channelPrice(item, menuMode)
+  }
+
+  /** Plato simple de «Lo que otros combinaron»: se suma directo al carrito. */
+  function addComboToCart(rawItem: any) {
+    const plainId = `${rawItem._id}:plain`
+    const menuMode = mode === 'delivery' ? 'takeaway' : mode
+    const item = annotateForCheckout(rawItem)
     const unitPrice = channelPrice(item, menuMode)
     setCart(prev => {
       const existing = prev.find(i => i.cartItemId === plainId)
@@ -712,15 +742,31 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
         quantity: 1,
         customizations: [],
         customizationSummary: '',
-        addedFrom: 'checkout_banner' as const,
+        addedFrom: 'checkout_combos' as const,
         type: 'menuItem',
         originalPrice: item.originalPrice,
         takeawayOriginalPrice: item.takeawayOriginalPrice,
         menuDiscount: cartMenuDiscountFor(item, menuMode),
       }]
     })
-    trackCartAdd({ menuItemId: item._id, name: item.name, price: unitPrice, quantity: 1, hasCustomizations: false, source: 'checkout_banner', locationId })
-    setUpsellHints(prev => prev.filter(h => h._id !== item._id))
+    trackCartAdd({ menuItemId: item._id, name: item.name, price: unitPrice, quantity: 1, hasCustomizations: false, source: 'checkout_combos', locationId })
+    toast.success(`${item.name} agregado`)
+  }
+
+  /** Plato con tamaños u opciones: primero se personaliza (lo obligatorio se completa en la hoja). */
+  function customizeCombo(rawItem: any) {
+    const item = annotateForCheckout(rawItem)
+    setComboCustomizing({ ...item, price: comboPrice(rawItem), variants: item.variants ?? [] })
+  }
+
+  function confirmComboCustomization(cartItem: CartItem) {
+    const line: CartItem = { ...cartItem, addedFrom: 'checkout_combos', type: cartItem.type ?? 'menuItem' }
+    setCart(prev => [...prev, line])
+    if (cartItem.menuItemId) {
+      trackCartAdd({ menuItemId: cartItem.menuItemId, name: cartItem.name, price: cartItem.price, quantity: cartItem.quantity, hasCustomizations: true, source: 'checkout_combos', locationId })
+    }
+    setComboCustomizing(null)
+    toast.success(`${cartItem.name} agregado`)
   }
 
   // Un solo «Envío» para el cliente, igual en todos los medios de pago.
@@ -740,6 +786,8 @@ function CheckoutFormInner({ tenantSlug, locationId, mode }: Props) {
   const total = selectedPaymentMethod === 'transfer'
     ? baseTotal + Math.round(Math.max(0, baseTotal - deliveryCost) * (transferSurchargePercent / 100))
     : (activeTotalFees > 0 ? Math.ceil(baseTotal / (1 - activeTotalFees)) : baseTotal)
+  // Puntos del pedido: sobre los productos (sin envío ni recargos), como acredita el server.
+  const orderPoints = orderPointsPreview(Math.max(0, subtotal - discountAmount), clubPointsConfig)
 
 async function handleSubmit(e: React.FormEvent) {
   e.preventDefault()
@@ -1079,6 +1127,10 @@ async function handleSubmit(e: React.FormEvent) {
                       {(item as any)._itemName && !item.customizationSummary && !item.selectedVariant && (
                         <p className="text-xs text-zinc-400 break-words mt-0.5">{(item as any)._itemName}</p>
                       )}
+                      {(() => {
+                        const pts = itemPoints(item.price * item.quantity, clubPointsConfig)
+                        return pts != null ? <EarnPoints points={pts} primary={brandColors.primary} bg={brandColors.bg} text={brandColors.text} prefix="+" size="xs" className="mt-1" /> : null
+                      })()}
                     </div>
 
                     {/* Subtotal */}
@@ -1122,6 +1174,17 @@ async function handleSubmit(e: React.FormEvent) {
               <span>${toPesos(baseTotal).toLocaleString('es-AR')}</span>
             </div>
           )}
+          {cart.length > 0 && orderPoints && (
+            <div className="mt-3 flex justify-end">
+              {orderPoints.belowMinimum ? (
+                <p className="text-xs text-zinc-500">
+                  Sumá puntos en {loyaltyConfig?.clubName || 'el Club'} desde <b className="text-zinc-700">${toPesos(orderPoints.minimumCents).toLocaleString('es-AR')}</b>
+                </p>
+              ) : (
+                <EarnPoints points={orderPoints.points} primary={brandColors.primary} bg={brandColors.bg} text={brandColors.text} prefix="Con este pedido ganás hasta" size="md" />
+              )}
+            </div>
+          )}
         </div>
 
         {/* Estimated time + Delay announcement */}
@@ -1155,33 +1218,20 @@ async function handleSubmit(e: React.FormEvent) {
           )
         })()}
 
-        {/* Pre-checkout upsell */}
-        {upsellHints.length > 0 && (
-          <div className="mb-6 rounded-2xl border border-zinc-100 overflow-hidden">
-            <p className="px-4 py-2.5 text-xs font-bold text-zinc-400 uppercase tracking-widest bg-zinc-50">
-              ¿Agregás algo más?
-            </p>
-            <div className="divide-y divide-zinc-100">
-              {upsellHints.map(item => (
-                <div key={item._id} className="flex items-center gap-3 px-4 py-3">
-                  {item.imageUrl && (
-                    <img src={item.imageUrl} alt={item.name} className="w-12 h-12 object-cover rounded-xl flex-shrink-0" />
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-zinc-700 truncate">{item.name}</p>
-                    <p className="text-sm font-bold text-zinc-900">${toPesos(item.price).toLocaleString('es-AR')}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => addHintToCart(item)}
-                    className="w-8 h-8 rounded-full bg-zinc-900 text-white flex items-center justify-center flex-shrink-0"
-                  >
-                    <Plus size={15} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
+        {/* «Lo que otros combinaron con tu pedido» (03/12/2026) */}
+        {cart.length > 0 && (
+          <CheckoutCombos
+            tenantSlug={tenantSlug}
+            locationId={locationId}
+            menuMode={mode === 'delivery' ? 'takeaway' : mode}
+            menuItems={comboMenu}
+            cartItemIds={menuCartLines.map(l => l.menuItemId).filter((id): id is string => Boolean(id))}
+            pointsConfig={clubPointsConfig}
+            priceOf={comboPrice}
+            onAdd={addComboToCart}
+            onCustomize={customizeCombo}
+            onBranding={setBrandColors}
+          />
         )}
 
         {/* Selector de modo (solo cuando mode es takeaway o delivery) */}
@@ -1961,6 +2011,20 @@ async function handleSubmit(e: React.FormEvent) {
           </div>
         </form>
       </div>
+
+      {/* Personalización de un plato de «Lo que otros combinaron» */}
+      {comboCustomizing && (
+        <CustomizationSheet
+          item={comboCustomizing}
+          onConfirm={confirmComboCustomization}
+          onClose={() => setComboCustomizing(null)}
+          primaryColor={brandColors.primary}
+          bgColor={brandColors.bg}
+          textColor={brandColors.text}
+          mode={mode === 'delivery' ? 'takeaway' : mode}
+          pointsConfig={clubPointsConfig}
+        />
+      )}
 
       {/* Modal legal */}
       <AnimatePresence>

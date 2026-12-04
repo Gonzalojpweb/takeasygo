@@ -51,6 +51,7 @@ const ADDED_FROM_VALUES: readonly string[] = [
   'menu',
   'upsell_sheet',
   'checkout_banner',
+  'checkout_combos',
   'promotion',
   'group',
   'best_sellers',
