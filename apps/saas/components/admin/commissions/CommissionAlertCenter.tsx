@@ -72,7 +72,7 @@ export default function CommissionAlertCenter({
   const [alerts, setAlerts] = useState<CommissionAlerts>(initial)
   const [popupOpen, setPopupOpen] = useState(false)
   // Reloj del aviso: con el panel abierto, vuelve a evaluar cada 5 minutos
-  // (el lunes empieza a avisar, el martes a las 00:00 se bloquea si supera los $5.000
+  // (el lunes empieza a avisar, el martes a las 00:00 se bloquea si supera los $15.000
   // y una semana vencida se repite cada 2 h aunque el monto no cambie).
   const [tick, setTick] = useState(0)
   const pathname = usePathname()

@@ -507,7 +507,7 @@ export async function POST(
     const body = parsed.data
     tenantId = tenant._id
 
-    // ── Transferencias apagadas por deuda de comisiones (> $5.000) ──────
+    // ── Transferencias apagadas por deuda de comisiones (> $15.000) ──────
     // Mismo dato que el catálogo del checkout (lib/commission-weeks): aunque
     // alguien arme el pedido a mano, no entra una transferencia. Va antes de
     // cualquier efecto (cupones, club, stock). Se habilita sola al pagar.

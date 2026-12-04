@@ -10,7 +10,7 @@ Alcance pedido:
 3. Si un comercio tiene **más de una cuenta de Mercado Pago**, se validan **todas**.
 4. **Aviso 24 h antes** de cada fecha de cobro.
 5. **Fecha de cobro mensual por comercio**, que define el superadmin a mano. Más adelante se unifica en una sola fecha.
-6. El **bloqueo de transferencias** con más de $5.000 vencidos **se mantiene como está**.
+6. El **bloqueo de transferencias** con más de $15.000 vencidos **se mantiene** (tope subido de $5.000 a $15.000 el 04/12/2026).
 7. Si **no se pudo debitar la suscripción**, la tienda se **pausa**, con una pantalla que explica qué pasó e invita a pagar para seguir. Vale para comercios con solo SaaS y con SaaS + POS.
 
 ---
@@ -34,7 +34,7 @@ Alcance pedido:
   - el **lunes** es el día de pago;
   - si no se pagó, queda **vencida el martes 00:00** (cambio de main `25e957b9`).
 - Pago manual: `/admin/commissions` → «Pagar con Mercado Pago» (`commissions/pay` + webhook `mercadopago/commission`), con la cuenta de TakeasyGO.
-- Bloqueo: con más de **$5.000 vencidos** se apaga la transferencia. Se calcula en vivo, sin guardar ningún indicador. **No se toca.**
+- Bloqueo: con más de **$15.000 vencidos** (antes $5.000) se apaga la transferencia. Se calcula en vivo, sin guardar ningún indicador. **No se toca.**
 
 ### Cuentas de Mercado Pago del comercio
 - `tenant.mpAccounts[]` puede tener varias cuentas, y en modo `perLocation` cada sede usa la suya.
@@ -117,7 +117,7 @@ Recomendación en dos capas:
    - Requiere que el comercio **acepte** la compensación (aceptación con fecha y usuario, como «autorización previa»).
    - Cada pedido registra cuánto compensó, para el ticket semanal y para devoluciones.
 
-El **bloqueo de transferencias** con más de $5.000 vencidos queda igual: si a pesar de esto queda deuda vencida el martes 00:00, se bloquea como hoy.
+El **bloqueo de transferencias** con más de $15.000 vencidos queda igual: si a pesar de esto queda deuda vencida el martes 00:00, se bloquea como hoy.
 
 > Alternativa si no hay Wallet Connect: una segunda suscripción **semanal** (`frequency: 7, frequency_type: days`) a la que se le cambia el monto cada lunes. No está documentado que se use así y hay semanas en $0, así que la dejo como plan C, a probar en el entorno de pruebas.
 
@@ -221,7 +221,7 @@ Se ve solo si el superadmin encendió la compensación para ese comercio. Texto 
   - Barra de avance.
 - **Detalle venta por venta:** fecha, pedido, total de la venta, cuánto se descontó para la deuda y cuánto te llegó.
 - **Si querés terminar antes:** botón «Pagar el resto ahora» (Mercado Pago). Al pagar, se dejan de hacer descuentos.
-- **Qué pasa si no alcanza:** cuando corresponda, en lenguaje claro (comisiones: bloqueo de transferencias con más de $5.000 vencidos; plan mensual: pausa a las 48 h del cobro fallido).
+- **Qué pasa si no alcanza:** cuando corresponda, en lenguaje claro (comisiones: bloqueo de transferencias con más de $15.000 vencidos; plan mensual: pausa a las 48 h del cobro fallido).
 
 ## 5.b Preguntas originales (ya respondidas arriba)
 

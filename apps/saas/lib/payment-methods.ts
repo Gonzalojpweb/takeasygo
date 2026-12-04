@@ -71,7 +71,7 @@ export interface PaymentMethodContext {
   locationMpAccountId: string | null
   locationTransferAccountId: string | null
   /**
-   * Transferencias apagadas por deuda de comisiones (> $5.000 impagos,
+   * Transferencias apagadas por deuda de comisiones (> $15.000 impagos,
    * lib/commission-weeks). Se vuelven a habilitar solas al pagar.
    */
   transferLockedByCommissions: boolean
@@ -211,7 +211,7 @@ export function buildPaymentMethodCatalog(
 
   // ── Transferencia: UNA resolución por sede (override → activa → legacy) ──
   const transferAccount = resolveTransferAccountForLocation(tenant, locationTransferAccountId)
-  // Deuda de comisiones > $5.000: la transferencia se apaga para el cliente
+  // Deuda de comisiones > $15.000: la transferencia se apaga para el cliente
   // (catálogo, cambio de medio y creación del pedido usan este mismo dato).
   const transferEnabled = !!tenant.transfer?.enabled && !!transferAccount?.alias && !ctx.transferLockedByCommissions
 
