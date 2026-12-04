@@ -4,6 +4,7 @@ import SystemAnnouncement from '@/models/SystemAnnouncement'
 import Tenant from '@/models/Tenant'
 import { requireAuth, getSessionUser, requireTenantRole, MANAGE_ROLES } from '@/lib/apiAuth'
 import mongoose from 'mongoose'
+import { parseGuide } from '@/lib/announcements/guide'
 
 export async function GET(
   request: NextRequest,
@@ -68,7 +69,16 @@ export async function GET(
       })
     }
 
-    return NextResponse.json({ announcements: result })
+    // 04/12/2026: la guía sale normalizada y nunca viajan las listas de
+    // usuarios que leyeron o aceptaron (hay de todos los comercios).
+    const safe = result.map((a: Record<string, unknown>) => ({
+      ...a,
+      guide: parseGuide(a.guide),
+      readBy: undefined,
+      acceptances: undefined,
+    }))
+
+    return NextResponse.json({ announcements: safe })
   } catch (error) {
     console.error('[[tenant]/announcements GET]', error)
     return NextResponse.json({ error: 'Error al obtener novedades' }, { status: 500 })

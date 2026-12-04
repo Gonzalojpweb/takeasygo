@@ -1,7 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, Edit2, Trash2, Megaphone, CheckCircle2, Clock, Info, Users, ChevronDown, ChevronUp, ShieldCheck } from 'lucide-react'
+import { Plus, Edit2, Trash2, Megaphone, CheckCircle2, Clock, Info, Users, ChevronDown, ChevronUp, ShieldCheck, Eye, Sparkles, LayoutTemplate } from 'lucide-react'
+import AnnouncementGuideModal from '@/components/announcements/AnnouncementGuide'
+import { ANNOUNCEMENT_TEMPLATES, parseGuide, type AnnouncementGuide } from '@/lib/announcements/guide'
 import { toast } from 'sonner'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
@@ -26,6 +28,8 @@ interface Announcement {
   acceptances: Acceptance[]
   requiresConsent: boolean
   createdAt: string
+  guide?: unknown
+  templateKey?: string | null
 }
 
 const TYPE_LABELS = {
@@ -51,6 +55,30 @@ export default function AnnouncementsPage() {
   const [status, setStatus] = useState<Announcement['status']>('draft')
   const [requiresConsent, setRequiresConsent] = useState(false)
   const [saving, setSaving] = useState(false)
+  // 04/12/2026: anuncios con guía paso a paso desde plantillas.
+  const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [creatingTpl, setCreatingTpl] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{ title: string; guide: AnnouncementGuide } | null>(null)
+
+  async function createFromTemplate(key: string) {
+    setCreatingTpl(key)
+    try {
+      const res = await fetch('/api/superadmin/announcements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ templateKey: key }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error)
+      toast.success('Borrador creado: revisalo con «Vista previa» y publicalo desde Editar')
+      setTemplatesOpen(false)
+      fetchAnnouncements()
+    } catch (err) {
+      toast.error((err as Error).message || 'No se pudo crear el borrador')
+    } finally {
+      setCreatingTpl(null)
+    }
+  }
 
   useEffect(() => {
     fetchAnnouncements()
@@ -179,14 +207,64 @@ export default function AnnouncementsPage() {
             Gestiona los comunicados y "Release Notes" que verán los restaurantes.
           </p>
         </div>
-        <button
-          onClick={() => openModal()}
-          className="bg-zinc-900 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-zinc-800 transition flex items-center gap-2"
-        >
-          <Plus size={16} />
-          Nuevo Anuncio
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setTemplatesOpen(v => !v)}
+            className="border border-zinc-200 bg-white text-zinc-800 px-4 py-2 rounded-xl text-sm font-medium hover:bg-zinc-50 transition flex items-center gap-2"
+          >
+            <LayoutTemplate size={16} />
+            Anuncio con guía
+          </button>
+          <button
+            onClick={() => openModal()}
+            className="bg-zinc-900 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-zinc-800 transition flex items-center gap-2"
+          >
+            <Plus size={16} />
+            Nuevo Anuncio
+          </button>
+        </div>
       </div>
+
+      {templatesOpen && (
+        <div className="rounded-2xl border border-zinc-200 bg-white p-5">
+          <h2 className="flex items-center gap-2 text-base font-bold text-zinc-900"><Sparkles size={16} className="text-indigo-500" /> Anuncios con guía paso a paso</h2>
+          <p className="mt-1 text-sm text-zinc-500">
+            Se abren en pantalla completa para los administradores y encargados, aunque ya tengan la sesión iniciada (se revisa cada minuto), y terminan con «Entendido, acepto». Se crean como borrador: revisalos con la vista previa y publicalos desde Editar.
+          </p>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {ANNOUNCEMENT_TEMPLATES.map(tpl => {
+              const exists = announcements.some(a => a.templateKey === tpl.key)
+              return (
+                <div key={tpl.key} className="flex flex-col rounded-xl border border-zinc-200 p-4">
+                  <div className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded-full" style={{ background: tpl.guide.accent }} />
+                    <p className="font-semibold text-zinc-900">{tpl.name}</p>
+                  </div>
+                  <p className="mt-1 text-sm text-zinc-500">{tpl.description}</p>
+                  <p className="mt-3 text-xs font-bold uppercase tracking-wide text-zinc-400">Antes de publicar</p>
+                  <ul className="mt-1 space-y-1">
+                    {tpl.beforePublishing.map((b, i) => (
+                      <li key={i} className="flex gap-2 text-xs text-zinc-600"><CheckCircle2 size={13} className="mt-0.5 shrink-0 text-amber-500" />{b}</li>
+                    ))}
+                  </ul>
+                  <div className="mt-4 flex gap-2 pt-1">
+                    <button onClick={() => setPreview({ title: tpl.title, guide: tpl.guide })} className="flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50">
+                      <Eye size={13} /> Vista previa
+                    </button>
+                    <button
+                      onClick={() => createFromTemplate(tpl.key)}
+                      disabled={creatingTpl === tpl.key}
+                      className="flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+                    >
+                      <Plus size={13} /> {creatingTpl === tpl.key ? 'Creando…' : exists ? 'Crear otro borrador' : 'Crear borrador'}
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
         {announcements.length === 0 ? (
@@ -219,6 +297,11 @@ export default function AnnouncementsPage() {
                             <ShieldCheck size={10} /> Consentimiento
                           </span>
                         )}
+                        {ann.guide ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 flex items-center gap-1">
+                            <Sparkles size={10} /> Guía
+                          </span>
+                        ) : null}
                       </div>
                     </td>
                     <td className="px-6 py-4">
@@ -246,6 +329,14 @@ export default function AnnouncementsPage() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex justify-end gap-2">
+                        {(() => {
+                          const g = parseGuide(ann.guide)
+                          return g ? (
+                            <button onClick={() => setPreview({ title: ann.title, guide: g })} title="Vista previa" className="p-2 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
+                              <Eye size={16} />
+                            </button>
+                          ) : null
+                        })()}
                         <button onClick={() => openModal(ann)} className="p-2 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition">
                           <Edit2 size={16} />
                         </button>
@@ -400,6 +491,9 @@ export default function AnnouncementsPage() {
             </form>
           </div>
         </div>
+      )}
+      {preview && (
+        <AnnouncementGuideModal title={preview.title} guide={preview.guide} onClose={() => setPreview(null)} />
       )}
     </div>
   )

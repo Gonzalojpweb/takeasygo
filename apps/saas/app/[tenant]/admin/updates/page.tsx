@@ -6,6 +6,8 @@ import { Bell, Sparkles, ArrowUpCircle, AlertTriangle, Wrench, CheckCircle2 } fr
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
 import { cn } from '@/lib/utils'
+import AnnouncementGuideModal from '@/components/announcements/AnnouncementGuide'
+import type { AnnouncementGuide } from '@/lib/announcements/guide'
 
 interface Announcement {
   _id: string
@@ -15,6 +17,9 @@ interface Announcement {
   publishedAt?: string
   createdAt: string
   read: boolean
+  accepted?: boolean
+  requiresConsent?: boolean
+  guide?: AnnouncementGuide | null
 }
 
 const TYPE_STYLES = {
@@ -32,6 +37,20 @@ export default function UpdatesPage() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [loading, setLoading] = useState(true)
   const [marking, setMarking] = useState<string[]>([])
+  const [openGuideId, setOpenGuideId] = useState<string | null>(null)
+  const openGuide = announcements.find(a => a._id === openGuideId && a.guide)
+
+  async function acceptGuide(ann: Announcement) {
+    try {
+      const res = await fetch(`/api/${tenantSlug}/announcements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ announcementIds: [ann._id], action: ann.requiresConsent ? 'accept' : undefined }),
+      })
+      if (res.ok) setAnnouncements(prev => prev.map(a => (a._id === ann._id ? { ...a, read: true, accepted: a.requiresConsent ? true : a.accepted } : a)))
+    } catch {}
+    setOpenGuideId(null)
+  }
 
   const handleContentClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement
@@ -138,11 +157,22 @@ export default function UpdatesPage() {
                           className="mt-2 text-sm text-muted-foreground/80 leading-relaxed prose prose-sm max-w-none"
                           dangerouslySetInnerHTML={{ __html: ann.content }}
                         />
+                        {ann.guide && (
+                          <button
+                            type="button"
+                            onClick={() => setOpenGuideId(ann._id)}
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white shadow-sm transition active:scale-95"
+                            style={{ background: ann.guide.accent }}
+                          >
+                            <Sparkles size={13} />
+                            {ann.requiresConsent && !ann.accepted ? 'Ver la guía y aceptar' : 'Ver la guía paso a paso'}
+                          </button>
+                        )}
                       </div>
                     </div>
 
                     {/* Mark as read button */}
-                    {!ann.read && (
+                    {!ann.read && !ann.guide && (
                       <button
                         onClick={() => markAsRead([ann._id])}
                         disabled={marking.includes(ann._id)}
@@ -163,6 +193,16 @@ export default function UpdatesPage() {
             )
           })}
         </div>
+      )}
+      {openGuide?.guide && (
+        <AnnouncementGuideModal
+          title={openGuide.title}
+          guide={openGuide.guide}
+          alreadyAccepted={openGuide.requiresConsent ? !!openGuide.accepted : openGuide.read}
+          onAccept={() => acceptGuide(openGuide)}
+          onClose={() => setOpenGuideId(null)}
+          onCta={(path) => { setOpenGuideId(null); router.push(`/${tenantSlug}/admin/${path}`) }}
+        />
       )}
     </div>
   )

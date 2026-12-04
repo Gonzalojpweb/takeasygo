@@ -1,9 +1,11 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Sparkles, ArrowUpCircle, AlertTriangle, Wrench, ChevronRight, ShieldCheck } from 'lucide-react'
+import AnnouncementGuideModal from '@/components/announcements/AnnouncementGuide'
+import type { AnnouncementGuide } from '@/lib/announcements/guide'
 
 interface Announcement {
   _id: string
@@ -11,7 +13,11 @@ interface Announcement {
   content: string
   type: 'feature' | 'update' | 'alert' | 'maintenance'
   requiresConsent?: boolean
+  guide?: AnnouncementGuide | null
 }
+
+/** 04/12/2026: cada cuánto se buscan anuncios nuevos con la sesión abierta. */
+const POLL_MS = 60_000
 
 const TYPE_STYLES = {
   feature: { icon: Sparkles, accent: '#818cf8' },
@@ -22,29 +28,67 @@ const TYPE_STYLES = {
 
 interface Props {
   tenantSlug: string
+  /** Admin o encargado: los únicos que pueden aceptar (y ven las guías). */
+  canAccept?: boolean
 }
 
-export function SystemAnnouncementBanner({ tenantSlug }: Props) {
+export function SystemAnnouncementBanner({ tenantSlug, canAccept = false }: Props) {
   const router = useRouter()
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [loading, setLoading] = useState(true)
   const [dismissed, setDismissed] = useState(false)
   const [accepting, setAccepting] = useState(false)
 
+  // Guías (anuncios con paso a paso): se muestran de a una, en pantalla completa.
+  const [guideQueue, setGuideQueue] = useState<Announcement[]>([])
+  const [guideTotal, setGuideTotal] = useState(0)
+  const handledRef = useRef<Set<string>>(new Set())
+
+  // 04/12/2026: además de al entrar, se buscan anuncios nuevos cada minuto y
+  // al volver a la pestaña: un admin con la sesión abierta los ve sin recargar.
   useEffect(() => {
     if (!tenantSlug) { setLoading(false); return }
     let cancelled = false
-    fetch(`/api/${tenantSlug}/announcements`)
-      .then(r => r.json())
-      .then(data => {
-        if (!cancelled && data.announcements?.length > 0) {
-          setAnnouncements(data.announcements)
-        }
-        if (!cancelled) setLoading(false)
-      })
-      .catch(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
-  }, [tenantSlug])
+    const load = () => {
+      fetch(`/api/${tenantSlug}/announcements`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (cancelled || !data) return
+          const list: Announcement[] = (data.announcements ?? []).filter((a: Announcement) => !handledRef.current.has(a._id))
+          const guides = canAccept ? list.filter(a => a.guide) : []
+          const plain = list.filter(a => !a.guide)
+          if (guides.length > 0) {
+            setGuideQueue(prev => {
+              const known = new Set(prev.map(g => g._id))
+              const next = [...prev, ...guides.filter(g => !known.has(g._id))]
+              setGuideTotal(t => Math.max(t, next.length))
+              return next
+            })
+          }
+          if (plain.length > 0) {
+            setAnnouncements(prev => {
+              const known = new Set(prev.map(p => p._id))
+              const fresh = plain.filter(p => !known.has(p._id))
+              if (fresh.length > 0) setDismissed(false)
+              return [...prev, ...fresh]
+            })
+          }
+        })
+        .catch(() => {})
+        .finally(() => { if (!cancelled) setLoading(false) })
+    }
+    load()
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') load() }, POLL_MS)
+    const onVisible = () => { if (document.visibilityState === 'visible') load() }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [tenantSlug, canAccept])
 
   const markAsRead = useCallback(async (ids: string[]) => {
     try {
@@ -71,16 +115,43 @@ export function SystemAnnouncementBanner({ tenantSlug }: Props) {
   const handleDismissNormal = useCallback(() => {
     const normalIds = announcements.filter(a => !a.requiresConsent).map(a => a._id)
     if (normalIds.length > 0) markAsRead(normalIds)
+    announcements.forEach(a => { if (!a.requiresConsent) handledRef.current.add(a._id) })
     setDismissed(true)
   }, [announcements, markAsRead])
+
+  /** Cierra la guía actual (aceptada o leída) y pasa a la siguiente. */
+  const finishGuide = useCallback(async (ann: Announcement) => {
+    handledRef.current.add(ann._id)
+    if (ann.requiresConsent) await acceptAnnouncements([ann._id])
+    else await markAsRead([ann._id])
+    setGuideQueue(prev => prev.filter(g => g._id !== ann._id))
+    const path = ann.guide?.cta?.adminPath
+    if (path) router.push(`/${tenantSlug}/admin/${path}`)
+  }, [acceptAnnouncements, markAsRead, router, tenantSlug])
 
   const handleAcceptConsent = useCallback(async () => {
     const consentIds = announcements.filter(a => a.requiresConsent).map(a => a._id)
     const normalIds = announcements.filter(a => !a.requiresConsent).map(a => a._id)
     if (consentIds.length > 0) await acceptAnnouncements(consentIds)
     if (normalIds.length > 0) await markAsRead(normalIds)
+    announcements.forEach(a => handledRef.current.add(a._id))
     setDismissed(true)
   }, [announcements, acceptAnnouncements, markAsRead])
+
+  const currentGuide = guideQueue[0]
+  if (currentGuide?.guide) {
+    const position = guideTotal - guideQueue.length + 1
+    return (
+      <AnnouncementGuideModal
+        key={currentGuide._id}
+        title={currentGuide.title}
+        guide={currentGuide.guide}
+        queueLabel={guideTotal > 1 ? `${position} de ${guideTotal}` : undefined}
+        onAccept={() => finishGuide(currentGuide)}
+        onClose={currentGuide.requiresConsent ? undefined : () => finishGuide(currentGuide)}
+      />
+    )
+  }
 
   if (loading || dismissed || announcements.length === 0) return null
 

@@ -15,6 +15,10 @@ export interface ISystemAnnouncement extends Document {
   }[] // Nuevo: tracking de aceptación con timestamp
   requiresConsent: boolean // true = banner bloqueante, solo se cierra con "Acepto"
   expiresAt: Date | null // null = nunca expira; Date = TTL automático (para recordatorios semanales)
+  /** 04/12/2026: guía paso a paso (lib/announcements/guide). null = anuncio de solo texto. */
+  guide: Record<string, unknown> | null
+  /** Plantilla de la que salió la guía (lib/announcements/guide: ANNOUNCEMENT_TEMPLATES). */
+  templateKey: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -43,6 +47,8 @@ const SystemAnnouncementSchema = new Schema<ISystemAnnouncement>(
     }],
     requiresConsent: { type: Boolean, default: false },
     expiresAt: { type: Date, default: null },
+    guide: { type: Schema.Types.Mixed, default: null },
+    templateKey: { type: String, default: null },
   },
   { timestamps: true }
 )

@@ -295,7 +295,7 @@ export default async function AdminLayout({
           />
         )}
         <Toaster />
-        <SystemAnnouncementBanner tenantSlug={tenant} />
+        <SystemAnnouncementBanner tenantSlug={tenant} canAccept={isAdminOrManager} />
         <ComplianceBlockModal tenantSlug={tenant} />
         <TeoAssistant tenantSlug={tenant} />
       </div>
