@@ -56,6 +56,8 @@ export interface ILocation extends Document {
     mpAccountId?: string | null
     /** Posnet MercadoPago Point de la caja de la sede (id del dispositivo, modo PDV). Fase 6. */
     mpPointDeviceId?: string | null
+    /** QR presencial de MercadoPago en la caja (03/12/2026): sucursal y caja creadas en la cuenta del comercio. */
+    mpQr?: { enabled?: boolean; mpUserId?: string | null; storeId?: string | null; posExternalId?: string | null } | null
     /** WhatsApp de notificaciones admin por sede (opcional). null/vacío = usa Tenant.notifications.whatsappPhone */
     whatsappPhone?: string | null
     /** Cuenta de transferencia por sede (opcional). ObjectId de Tenant.transferAccounts[], null = cuenta activa del tenant */
@@ -373,6 +375,17 @@ settings: {
         mpAccountId: { type: String, default: null },
         /** Posnet MercadoPago Point de la caja (modo PDV). null = cobro manual. Fase 6. */
         mpPointDeviceId: { type: String, default: null, maxlength: 120 },
+        /** QR presencial de MercadoPago (03/12/2026). null = sin QR (cobro manual o Point). */
+        mpQr: {
+          type: {
+            _id: false,
+            enabled: { type: Boolean, default: false },
+            mpUserId: { type: String, default: null },
+            storeId: { type: String, default: null },
+            posExternalId: { type: String, default: null, maxlength: 40 },
+          },
+          default: null,
+        },
         /** WhatsApp de notificaciones admin por sede. null/vacío = usa el global del tenant */
         whatsappPhone: { type: String, default: null },
         /** Cuenta de transferencia por sede. ObjectId de Tenant.transferAccounts[], null = cuenta activa del tenant */

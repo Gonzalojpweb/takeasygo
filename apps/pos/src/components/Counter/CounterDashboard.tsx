@@ -93,6 +93,7 @@ import {
   type ControllerDocument,
 } from "../../services/fiscal"
 import { chargeOnPoint, isPointEnabled, PointChargeError } from "../../services/mp-point"
+import { chargeWithQr, isQrEnabled, QrChargeError } from "../../services/mp-qr"
 import { BackButton } from "../shared/BackButton"
 
 type CounterView = "salon" | "mostrador" | "entrantes" | "delivery" | "reservaciones"
@@ -178,11 +179,14 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
   // aprobados se recuerdan por parte: si el registro del cobro falla y el
   // cajero reintenta, NO se vuelve a cobrar en el posnet.
   const [pointEnabled, setPointEnabled] = useState(false)
+  // QR presencial (03/12/2026): sin posnet, «MercadoPago» cobra con un QR en pantalla.
+  const [qrEnabled, setQrEnabled] = useState(false)
   const pointPaidRef = useRef(new Map<string, string>())
   useEffect(() => {
     if (!tenantId) return
     let alive = true
     isPointEnabled(tenantId).then((enabled) => alive && setPointEnabled(enabled))
+    isQrEnabled(tenantId).then((enabled) => alive && setQrEnabled(enabled))
     return () => {
       alive = false
     }
@@ -1388,7 +1392,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
       // POS offline: el posnet integrado necesita internet. Se avisa ANTES de
       // crear nada. (Los descuentos sí salen sin internet desde la etapa 7:
       // el PIN del encargado se verifica en el equipo.)
-      if (!getOfflineStatus().online && pointEnabled && parts.some((p) => p.method === "mercadopago")) {
+      if (!getOfflineStatus().online && (pointEnabled || qrEnabled) && parts.some((p) => p.method === "mercadopago")) {
         showErrorToast("Sin internet el posnet integrado no cobra. Cobralo en el posnet en modo manual y elegí Débito o Crédito.")
         return
       }
@@ -1491,13 +1495,16 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
       let clubPhoneFailed = false
       for (const order of toCharge) {
         const allocated = allocation.get(order.id) ?? []
-        if (pointEnabled) {
+        if (pointEnabled || qrEnabled) {
           for (const part of allocated) {
             if (part.method !== "mercadopago" || part.reference) continue
+            // Lo ya aprobado se recuerda por parte: un reintento no vuelve a cobrar.
             const known = pointPaidRef.current.get(part.id)
-            const paymentId = known ?? (await chargeOnPoint(tenantId, order.id, part.amount))
+            const paymentId = known ?? (pointEnabled
+              ? await chargeOnPoint(tenantId, order.id, part.amount)
+              : await chargeWithQr(tenantId, order.id, part.amount))
             pointPaidRef.current.set(part.id, paymentId)
-            part.reference = `MP Point ${paymentId}`
+            part.reference = `${pointEnabled ? "MP Point" : "MP QR"} ${paymentId}`
           }
         }
         await recordPayments(
@@ -1614,12 +1621,16 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
         showErrorToast(err.canceled ? "Cobro con posnet cancelado: la venta sigue abierta." : err.message)
         return
       }
+      if (err instanceof QrChargeError) {
+        showErrorToast(err.canceled ? "Cobro con QR cancelado: la venta sigue abierta." : err.message)
+        return
+      }
       showErrorToast(describePosError(err, "Error al procesar el pago. Intente nuevamente."))
     } finally {
       setPaying(false)
       setCharging(null)
     }
-  }, [tenantId, paying, view, sendToKitchen, clubPhone, selectedTableId, selectedTable, unpaidTableOrders, tableOrders, cart.length, cartToOrderItems, createOrder, occupyTable, bindTableOrder, freeTable, processPayment, jwt, showErrorToast, fiscalConfig, invoiceChoice, pointEnabled, mostradorDiscount, mostradorLineDiscounts, mostradorPriceAdjust, mostradorLineAdjusts, cart])
+  }, [tenantId, paying, view, sendToKitchen, clubPhone, selectedTableId, selectedTable, unpaidTableOrders, tableOrders, cart.length, cartToOrderItems, createOrder, occupyTable, bindTableOrder, freeTable, processPayment, jwt, showErrorToast, fiscalConfig, invoiceChoice, pointEnabled, qrEnabled, mostradorDiscount, mostradorLineDiscounts, mostradorPriceAdjust, mostradorLineAdjusts, cart])
 
   // Mostrador: «Beneficio de la red» en el cobro.
   const openMostradorBenefit = useCallback(async () => {

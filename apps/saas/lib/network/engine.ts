@@ -480,6 +480,18 @@ export async function restoreOnlineRedemption(order: { tenantId?: unknown; order
   }
 }
 
+/** Movimiento de la red del beneficio aplicado a una cuenta del POS (para el split del QR), o null. */
+export async function posOrderBenefitLedger(order: { tenantId?: unknown; items?: Array<{ posDiscount?: { note?: string | null } | null }> }): Promise<{ ledgerId: string; commissionCents: number } | null> {
+  const note = (order.items ?? []).map(i => i.posDiscount?.note ?? '').find(n => n.startsWith('Beneficio de la red '))
+  if (!note || !order.tenantId) return null
+  const ref = note.slice('Beneficio de la red '.length).trim()
+  const benefit = await NetworkBenefit.findOne({ ref, receiverTenantId: order.tenantId, status: 'redeemed' }).select('redemptionLedgerId').lean<{ redemptionLedgerId?: unknown }>()
+  if (!benefit?.redemptionLedgerId) return null
+  const e = await NetworkLedgerEntry.findById(benefit.redemptionLedgerId).select('type commissionCents').lean<{ type: string; commissionCents: number }>()
+  if (!e || e.type !== 'commission' || !(e.commissionCents > 0)) return null
+  return { ledgerId: String(benefit.redemptionLedgerId), commissionCents: e.commissionCents }
+}
+
 /**
  * Cuenta del POS cancelada o anulada con un beneficio de la red aplicado
  * (03/12/2026). Sin cobrar (cancelación, mesa anulada): el cliente recupera el

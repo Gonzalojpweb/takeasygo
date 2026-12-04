@@ -136,7 +136,12 @@ async function autoCollectedFor(entryIds: mongoose.Types.ObjectId[]): Promise<nu
     { $match: { 'networkBenefit.ledgerId': { $in: entryIds.map(String) }, 'payment.status': 'approved', 'payment.networkFeeAmount': { $gt: 0 } } },
     { $group: { _id: null, total: { $sum: '$payment.networkFeeAmount' } } },
   ])
-  return rows[0]?.total ?? 0
+  const { default: QrCharge } = await import('@/models/QrCharge')
+  const qr = await QrCharge.aggregate([
+    { $match: { ledgerId: { $in: entryIds.map(String) }, state: 'approved', feeCents: { $gt: 0 } } },
+    { $group: { _id: null, total: { $sum: '$feeCents' } } },
+  ])
+  return (rows[0]?.total ?? 0) + (qr[0]?.total ?? 0)
 }
 
 /** Registra un pago (transferencia o efectivo) de una liquidación. */

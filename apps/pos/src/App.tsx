@@ -56,6 +56,7 @@ import type { Order } from "@takeasygo/types"
 import "./styles/pos.css"
 import { ManagerApprovalDialog } from "./components/shared/ManagerApprovalDialog"
 import { PointWaitingDialog } from "./components/shared/PointWaitingDialog"
+import { QrWaitingDialog } from "./components/shared/QrWaitingDialog"
 
 function App() {
   const { state, login, logout } = useAuth()
@@ -470,6 +471,7 @@ function AppShell({
       <ManagerApprovalDialog />
       {/* Cobro en el posnet MercadoPago Point (Fase 6). */}
       <PointWaitingDialog />
+      <QrWaitingDialog />
     </div>
     </div>
   )
