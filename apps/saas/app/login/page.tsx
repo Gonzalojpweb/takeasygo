@@ -62,6 +62,8 @@ export default function LoginPage() {
                 router.push('/superadmin')
             } else if (role === 'seller') {
                 router.push('/seller')
+            } else if (role === 'influencer') {
+                router.push('/influencer')
             } else if (role === 'member') {
                 // Multi-marca: sin comercio de origen → su última marca (si
                 // sigue teniendo acceso) o sus organizaciones (/grupo decide).

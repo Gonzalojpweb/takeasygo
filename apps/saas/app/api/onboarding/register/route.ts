@@ -141,6 +141,16 @@ export async function POST(req: Request) {
       verifyTokenExpiry: tokenExpiry,
     })
 
+    // Influencers (04/12/2026): si llegó por el link de un influencer (o por un
+    // lead que llegó por uno), el comercio queda atribuido. Nunca frena el alta.
+    try {
+      const { REF_COOKIE, readCookie } = await import('@/lib/influencers/cookie')
+      const { attributeFromSignup } = await import('@/lib/influencers/service')
+      await attributeFromSignup({ tenantId: tenant._id, email, cookieValue: readCookie(req.headers.get('cookie'), REF_COOKIE) })
+    } catch (err) {
+      console.warn('[onboarding/register] atribución de influencer omitida:', err instanceof Error ? err.message : err)
+    }
+
     // 6. Send email
     const appUrl = process.env.APP_URL || 'http://localhost:3000'
     const verifyUrl = `${appUrl}/empezar/verificar?token=${rawToken}`

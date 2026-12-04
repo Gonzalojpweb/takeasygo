@@ -10,7 +10,7 @@ import { firstSegment, resolveNotFoundContext, type NotFoundTenant } from '@/lib
 
 export const metadata = { title: 'Página no encontrada · TakeasyGO', robots: { index: false } }
 
-const RESERVED = new Set(['superadmin', 'grupo', 'explore', 'app', 'seller', 'api', 'login', 'auth', 'tgo'])
+const RESERVED = new Set(['superadmin', 'grupo', 'explore', 'app', 'seller', 'influencer', 'api', 'login', 'auth', 'tgo'])
 const HEX_COLOR = /^#[0-9a-f]{3,8}$/i
 
 async function findTenant(slug: string | null): Promise<NotFoundTenant | null> {

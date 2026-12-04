@@ -18,6 +18,17 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => null)
     await connectDB()
     const result = await provisionTenant(body, c.actor, { appUrl: appBaseUrl(request) })
+    // Influencers (04/12/2026): «¿Lo trajo un influencer?» en el alta rápida.
+    // Queda como asignación manual con motivo; un problema acá no deshace el alta.
+    const inf = (body ?? {}) as { influencerId?: unknown; influencerReason?: unknown }
+    if (!result.reused && typeof inf.influencerId === 'string' && inf.influencerId) {
+      try {
+        const { attributeManual } = await import('@/lib/influencers/service')
+        await attributeManual({ tenantId: result.tenant.id, influencerId: inf.influencerId, reason: inf.influencerReason || 'Alta rápida del superadmin', actorName: c.actor.name })
+      } catch (err) {
+        result.warnings.push(`No se pudo asignar el influencer: ${err instanceof Error ? err.message : 'error'}`)
+      }
+    }
     return NextResponse.json(result, { status: result.reused ? 200 : 201 })
   } catch (err) {
     return provisionErrorResponse(err, 'provision')

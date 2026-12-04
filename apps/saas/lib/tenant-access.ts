@@ -275,7 +275,7 @@ export interface RoleSessionUser {
  * null si el rol no es el pedido. Con `enforce` el rol (y los comercios del
  * vendedor) salen de la base: quitar el rol corta en ≤ 30 s (S5).
  */
-export async function getRoleSession(role: 'superadmin' | 'seller'): Promise<{ user: RoleSessionUser } | null> {
+export async function getRoleSession(role: 'superadmin' | 'seller' | 'influencer'): Promise<{ user: RoleSessionUser } | null> {
   if (role === 'superadmin') {
     // Recuperación del SuperAdmin (19/11/2026): base + MFA + cierre de sesiones, en cualquier modo.
     const { getStrictSuperAdmin } = await import('@/lib/superadmin-guard')
