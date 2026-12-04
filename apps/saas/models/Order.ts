@@ -435,6 +435,17 @@ export interface IOrder extends Document {
     // ── Rapiboy surplus ────────────────────────────────────────────────
     /** Sobrante del envío para el COMERCIO (cobrado − comisión de envío TGO − costo real). Solo auditoría, no es comisión. @storedAs cents */
     rapiboySurplus: number
+    // ── Compensación (cobro automático, etapa 5) ───────────────────────
+    /**
+     * Parte del split de Mercado Pago de este pedido que fue a saldar deudas
+     * del comercio con TakeasyGO (comisiones de transferencia / plan impago).
+     * NO es comisión del pedido (platformFeeAmount no la incluye). @storedAs cents
+     */
+    compensationCents?: number
+    /** Cuándo se aplicó a las deudas (pago aprobado). */
+    compensationAppliedAt?: Date | null
+    /** Cuándo se revirtió (pedido devuelto): la deuda vuelve a aparecer. */
+    compensationReversedAt?: Date | null
     // ── Idempotencia de comisión ───────────────────────────────────────
     /** true si el platformFeeAmount ya fue sumado a tenant.commissionBalance.transfer. Evita doble incremento. */
     commissionBalanceAdded: boolean
@@ -1047,6 +1058,10 @@ const OrderSchema = new Schema(
       // ── Rapiboy surplus ──────────────────────────────────────────
       /** Sobrante del envío para el COMERCIO (cobrado − comisión de envío TGO − costo real). Solo auditoría, no es comisión. @storedAs cents */
       rapiboySurplus: { type: Number, default: 0, min: 0 },
+      // ── Compensación (cobro automático, etapa 5) ─────────────────
+      compensationCents: { type: Number, default: 0, min: 0 },
+      compensationAppliedAt: { type: Date, default: null },
+      compensationReversedAt: { type: Date, default: null },
       // ── Idempotencia de comisión ─────────────────────────────────
       /** true si platformFeeAmount ya fue sumado a tenant.commissionBalance.transfer. Evita doble incremento. */
       commissionBalanceAdded: { type: Boolean, default: false },

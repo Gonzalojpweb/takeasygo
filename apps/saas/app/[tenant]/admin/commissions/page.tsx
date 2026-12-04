@@ -5,6 +5,7 @@ import { canPayCommissions, canViewCommissions } from '@/lib/commission-access'
 import { Coins } from 'lucide-react'
 import CommissionsCenter from '@/components/admin/commissions/CommissionsCenter'
 import CommissionPayerSettings from '@/components/admin/commissions/CommissionPayerSettings'
+import CompensationSection from '@/components/admin/commissions/CompensationSection'
 
 // Comisiones por transferencia y efectivo: admin, manager y cajero (pagar: admin y manager).
 // Quién paga la comisión (cliente o comercio): lo elige el admin.
@@ -25,6 +26,8 @@ export default async function CommissionsPage({ params }: { params: Promise<{ te
           <p className="text-sm font-medium text-muted-foreground">Qué se le debe a TakeasyGO por pedidos pagados por transferencia o efectivo, por qué y cómo pagarlo.</p>
         </div>
       </div>
+      {/* Cobro automático, etapa 5: solo aparece si el superadmin encendió la compensación. */}
+      <CompensationSection tenantSlug={tenantSlug} />
       <CommissionPayerSettings tenantSlug={tenantSlug} />
       <Suspense>
         <CommissionsCenter tenantSlug={tenantSlug} canPay={canPayCommissions(role)} />

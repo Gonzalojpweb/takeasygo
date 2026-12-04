@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server'
+import { isPosBlockedByBilling, POS_BILLING_HOLD_MESSAGE } from '@/lib/billing/hold'
 import mongoose from 'mongoose'
 import { connectDB } from '@/lib/mongoose'
 import Tenant from '@/models/Tenant'
@@ -101,11 +102,11 @@ export async function resolvePosContext(
   await connectDB()
 
   let tenant = isObjectId
-    ? await Tenant.findOne({ _id: tenantKey, isActive: true }).select('_id slug').lean()
+    ? await Tenant.findOne({ _id: tenantKey, isActive: true }).select('_id slug billing.hold').lean()
     : null
   if (!tenant) {
     tenant = await Tenant.findOne({ slug: tenantKey, isActive: true })
-      .select('_id slug')
+      .select('_id slug billing.hold')
       .lean()
   }
   if (!tenant) {
@@ -119,6 +120,11 @@ export async function resolvePosContext(
   }
   if (user.role !== 'superadmin' && !belongsTo(user, tenantId)) {
     throw PosError.forbidden('Acceso denegado')
+  }
+  // Cobro automático, etapa 3: el POS se bloquea recién después del cierre de
+  // caja (sin cajas ni mesas abiertas). Hasta entonces sigue funcionando.
+  if (user.role !== 'superadmin' && isPosBlockedByBilling(tenant as any)) {
+    throw new PosError('billing_hold', POS_BILLING_HOLD_MESSAGE)
   }
 
   const tokenLocations = (user.assignedLocations ?? []).filter(

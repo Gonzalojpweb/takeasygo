@@ -1,9 +1,9 @@
 // ============================================================================
-// transfer-commission-lock.test.ts — más de $5.000 VENCIDOS apaga la
+// transfer-commission-lock.test.ts — más de $15.000 VENCIDOS apaga la
 // transferencia; pagar (MP) o el cobro del superadmin la vuelve a habilitar
 // ============================================================================
 // Protege, operación por operación:
-//   · el tope: hasta $5.000 vencidos se puede; más de $5.000 se apaga
+//   · el tope: hasta $15.000 vencidos se puede; más de $15.000 se apaga (04/12/2026: antes $5.000)
 //   · solo cuenta lo VENCIDO: lo pendiente (en plazo) y la semana en curso
 //     no bloquean aunque la suma pase el tope
 //   · el catálogo del checkout (delivery Y take away) deja solo MercadoPago
@@ -91,32 +91,33 @@ afterEach(() => {
 })
 
 describe('tope de deuda vencida', () => {
-  it('hasta $5.000 vencidos se puede; más de $5.000 se apaga', () => {
-    expect(TRANSFER_LOCK_THRESHOLD_CENTS).toBe(500_000)
+  it('hasta $15.000 vencidos se puede; más de $15.000 se apaga', () => {
+    expect(TRANSFER_LOCK_THRESHOLD_CENTS).toBe(1_500_000)
     expect(isTransferLocked(0)).toBe(false)
-    expect(isTransferLocked(500_000)).toBe(false)
-    expect(isTransferLocked(500_001)).toBe(true)
+    expect(isTransferLocked(500_001)).toBe(false) // el tope viejo ($5.000) ya no bloquea
+    expect(isTransferLocked(1_500_000)).toBe(false)
+    expect(isTransferLocked(1_500_001)).toBe(true)
   })
 
   it('lo pendiente y la semana en curso NO bloquean, aunque la suma pase el tope', async () => {
     vi.setSystemTime(MONDAY_NOW)
-    await order(VENCIDA, 490_000) // $4.900 vencidos (semana 05/10)
+    await order(VENCIDA, 1_490_000) // $14.900 vencidos (semana 05/10)
     await order(PENDIENTE, 300_000) // semana 12/10 → pendiente el lunes
     await order(new Date('2026-10-19T12:00:00Z'), 300_000) // semana 19/10 → en curso
     const alerts = summarizeAlerts(await loadCommissionWeeks(tenant._id))
-    expect(alerts.overdue.cents).toBe(490_000)
-    expect(alerts.transferLock).toEqual({ locked: false, overdueCents: 490_000, thresholdCents: 500_000 })
+    expect(alerts.overdue.cents).toBe(1_490_000)
+    expect(alerts.transferLock).toEqual({ locked: false, overdueCents: 1_490_000, thresholdCents: 1_500_000 })
     expect(await transferEnabled('delivery')).toBe(true)
   })
 
-  it('más de $5.000 vencidos bloquea', async () => {
-    await order(VENCIDA, 500_001)
-    expect(summarizeAlerts(await loadCommissionWeeks(tenant._id)).transferLock).toEqual({ locked: true, overdueCents: 500_001, thresholdCents: 500_000 })
+  it('más de $15.000 vencidos bloquea', async () => {
+    await order(VENCIDA, 1_500_001)
+    expect(summarizeAlerts(await loadCommissionWeeks(tenant._id)).transferLock).toEqual({ locked: true, overdueCents: 1_500_001, thresholdCents: 1_500_000 })
   })
 
   it('una semana pendiente que no se paga el lunes pasa a vencida el martes 00:00 y ahí bloquea', async () => {
     vi.setSystemTime(MONDAY_NOW)
-    await order(PENDIENTE, 600_000)
+    await order(PENDIENTE, 1_600_000)
     expect((await loadTransferLock(tenant._id)).locked).toBe(false) // lunes: todavía pendiente
     vi.setSystemTime(new Date('2026-10-20T03:00:00Z')) // martes 00:00 ART (día de pago)
     expect((await loadTransferLock(tenant._id)).locked).toBe(true)
@@ -124,8 +125,8 @@ describe('tope de deuda vencida', () => {
 })
 
 describe('checkout y creación del pedido', () => {
-  it('con más de $5.000 vencidos la transferencia desaparece en delivery y en take away', async () => {
-    await order(VENCIDA, 600_000)
+  it('con más de $15.000 vencidos la transferencia desaparece en delivery y en take away', async () => {
+    await order(VENCIDA, 1_600_000)
     expect(await transferEnabled('delivery')).toBe(false)
     expect(await transferEnabled('takeaway')).toBe(false)
     const ctx = await loadPaymentMethodContext(SLUG)
@@ -133,7 +134,7 @@ describe('checkout y creación del pedido', () => {
   })
 
   it('un pedido por transferencia armado a mano se rechaza (409) antes de cualquier efecto', async () => {
-    await order(VENCIDA, 600_000)
+    await order(VENCIDA, 1_600_000)
     const before = await Order.countDocuments({ tenantId: tenant._id })
     const res = await createOrder(
       new NextRequest(`http://localhost/api/${SLUG}/orders`, {
@@ -160,23 +161,23 @@ describe('checkout y creación del pedido', () => {
 
 describe('se vuelve a habilitar', () => {
   it('sola, cuando se acredita el pago por MercadoPago de lo vencido', async () => {
-    const a = await order(VENCIDA, 600_000)
+    const a = await order(VENCIDA, 1_600_000)
     await order(EN_CURSO, 900_000) // la semana en curso no importa
     expect((await loadTransferLock(tenant._id)).locked).toBe(true)
 
-    const intent = await CommissionPaymentIntent.create({ tenantId: tenant._id, orderIds: [String(a._id)], weekStarts: [], amount: 600_000 })
-    expect(await settleCommissionIntent(String(intent._id), { id: 'mp-lock-1', amountPesos: 6_000 })).toMatchObject({ status: 'settled' })
+    const intent = await CommissionPaymentIntent.create({ tenantId: tenant._id, orderIds: [String(a._id)], weekStarts: [], amount: 1_600_000 })
+    expect(await settleCommissionIntent(String(intent._id), { id: 'mp-lock-1', amountPesos: 16_000 })).toMatchObject({ status: 'settled' })
     expect(await loadTransferLock(tenant._id)).toMatchObject({ locked: false, overdueCents: 0 })
     expect(await transferEnabled('takeaway')).toBe(true)
   })
 
   it('cuando el superadmin marca todo como cobrado (pago fuera de la plataforma)', async () => {
-    await order(VENCIDA, 600_000)
+    await order(VENCIDA, 1_600_000)
     await order(EN_CURSO, 100_000)
     await asSuperadmin()
 
     const list = await (await locksGet()).json()
-    expect(list.tenants.find((t: { slug: string }) => t.slug === SLUG)).toMatchObject({ locked: true, overdueCents: 600_000, owedCents: 700_000 })
+    expect(list.tenants.find((t: { slug: string }) => t.slug === SLUG)).toMatchObject({ locked: true, overdueCents: 1_600_000, owedCents: 1_700_000 })
 
     const res = await superadminSettle(new NextRequest('http://localhost/api/superadmin/commissions', {
       method: 'POST',
@@ -187,13 +188,13 @@ describe('se vuelve a habilitar', () => {
     expect(await transferEnabled('delivery')).toBe(true)
   })
 
-  it('pagar una parte que deja lo vencido en $5.000 o menos también habilita', async () => {
-    const a = await order(VENCIDA, 200_000)
-    await order(VENCIDA, 400_000)
+  it('pagar una parte que deja lo vencido en $15.000 o menos también habilita', async () => {
+    const a = await order(VENCIDA, 600_000)
+    await order(VENCIDA, 1_200_000)
     expect((await loadTransferLock(tenant._id)).locked).toBe(true)
-    const intent = await CommissionPaymentIntent.create({ tenantId: tenant._id, orderIds: [String(a._id)], weekStarts: [], amount: 200_000 })
-    await settleCommissionIntent(String(intent._id), { id: 'mp-lock-2', amountPesos: 2_000 })
-    expect(await loadTransferLock(tenant._id)).toMatchObject({ locked: false, overdueCents: 400_000 })
+    const intent = await CommissionPaymentIntent.create({ tenantId: tenant._id, orderIds: [String(a._id)], weekStarts: [], amount: 600_000 })
+    await settleCommissionIntent(String(intent._id), { id: 'mp-lock-2', amountPesos: 6_000 })
+    expect(await loadTransferLock(tenant._id)).toMatchObject({ locked: false, overdueCents: 1_200_000 })
   })
 })
 
@@ -201,13 +202,13 @@ describe('aviso del panel', () => {
   it('explica que las transferencias están apagadas por lo vencido y cómo se habilitan', () => {
     const copy = alertCopy({
       level: 'vencida',
-      overdue: { cents: 600_000, weeks: 1 },
+      overdue: { cents: 1_600_000, weeks: 1 },
       pending: { cents: 0, weeks: 0, nextDueAt: null },
       accrued: { cents: 0 },
-      transferLock: { locked: true, overdueCents: 600_000, thresholdCents: 500_000 },
+      transferLock: { locked: true, overdueCents: 1_600_000, thresholdCents: 1_500_000 },
     })
     expect(copy?.title).toContain('Transferencias desactivadas')
-    expect(copy?.title).toContain('$6.000,00')
+    expect(copy?.title).toContain('$16.000,00')
     expect(copy?.title).toContain('vencidas')
     expect(copy?.body).toContain('MercadoPago')
     expect(copy?.body).toContain('se vuelven a habilitar solas')
@@ -215,7 +216,7 @@ describe('aviso del panel', () => {
 })
 
 describe('cron weekly-commission-notify', () => {
-  it('lunes notifica liquidación; martes 00:00 marca vencida y notifica bloqueo > $5.000', async () => {
+  it('lunes notifica liquidación; martes 00:00 marca vencida y notifica bloqueo > $15.000', async () => {
     process.env.CRON_SECRET = 'test-cron-secret'
     const { GET: notifyCron } = await import('@/app/api/cron/weekly-commission-notify/route')
     const runCron = () =>
@@ -225,7 +226,7 @@ describe('cron weekly-commission-notify', () => {
         }),
       )
 
-    await order(PENDIENTE, 600_000)
+    await order(PENDIENTE, 1_600_000)
 
     // Lunes 19/10 06:00 ART (09:00 UTC): avisa que el día de pago es mañana martes
     vi.setSystemTime(new Date('2026-10-19T09:00:00Z'))

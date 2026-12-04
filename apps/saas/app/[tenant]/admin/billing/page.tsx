@@ -4,10 +4,12 @@ import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 import { getAdminSession } from '@/lib/tenant-access'
 import BillingPanel from '@/components/admin/BillingPanel'
+import AutoBillingCard from '@/components/admin/AutoBillingCard'
+import { PLAN_LABELS } from '@/lib/plans'
 import { CreditCard } from 'lucide-react'
 import type { Plan } from '@/lib/plans'
 
-export default async function BillingPage() {
+export default async function BillingPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await getAdminSession()
   const role = session?.user?.role
   if (role !== 'admin' && role !== 'superadmin') redirect('/')
@@ -21,6 +23,13 @@ export default async function BillingPage() {
   if (!tenant) notFound()
 
   const sub = tenant.subscription ?? {}
+  const supportWhatsapp = (process.env.ASSISTANT_SUPPORT_WHATSAPP ?? '').replace(/\D/g, '') || null
+  // Cobro automático (rama automatico): el plan lo gestiona TakeasyGO; el
+  // comercio solo autoriza el cobro. No se muestra el flujo viejo de suscripción.
+  const autoCharge = tenant.billing?.autoCharge === true || tenant.billing?.hold?.active === true
+  const sp = (await searchParams) ?? {}
+  const justAuthorized = sp.autorizacion === 'ok'
+  const justPaid = sp.pago === 'ok'
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-10">
@@ -34,16 +43,27 @@ export default async function BillingPage() {
         </div>
       </div>
 
+      {autoCharge ? (
+        <AutoBillingCard
+          tenantSlug={tenantSlug}
+          planLabel={PLAN_LABELS[(tenant.plan ?? 'trial') as Plan] ?? String(tenant.plan)}
+          defaultEmail={session?.user?.email ?? null}
+          justAuthorized={justAuthorized}
+          justPaid={justPaid}
+          supportWhatsapp={supportWhatsapp}
+        />
+      ) : (
       <BillingPanel
         currentPlan={(tenant.plan ?? 'trial') as Plan}
         tenantSlug={tenantSlug}
-        supportWhatsapp={(process.env.ASSISTANT_SUPPORT_WHATSAPP ?? '').replace(/\D/g, '') || null}
+        supportWhatsapp={supportWhatsapp}
         subscription={{
           status: sub.status ?? null,
           plan: sub.plan ?? null,
           nextBillingDate: sub.nextBillingDate ? new Date(sub.nextBillingDate).toISOString() : null,
         }}
       />
+      )}
     </div>
   )
 }

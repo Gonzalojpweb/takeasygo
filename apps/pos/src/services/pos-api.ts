@@ -42,6 +42,8 @@ export type PosApiErrorCode =
   | "approval_required"
   | "approval_invalid"
   | "rate_limited"
+  /** 423: comercio pausado por falta de pago (cobro automático). */
+  | "billing_hold"
   | "internal"
   // Códigos del lado cliente (no vienen del server)
   | "no_session"
@@ -245,6 +247,10 @@ async function posApiOnce<T>(
 
   if (res.status === 401) {
     window.dispatchEvent(new CustomEvent("auth:expired"))
+  }
+  // Cobro automático: el POS quedó bloqueado después del cierre de caja.
+  if (res.status === 423 && code === "billing_hold") {
+    window.dispatchEvent(new CustomEvent("pos:billing-hold", { detail: message }))
   }
 
   throw new PosApiError(message, code, res.status, detail)

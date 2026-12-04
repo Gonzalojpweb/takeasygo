@@ -4,6 +4,8 @@ import { connectDB } from '@/lib/mongoose'
 import Tenant from '@/models/Tenant'
 import { getPlatformMPClient, getPlatformWebhookSecret, type BillablePlan } from '@/lib/mp-platform'
 import { notifyPlanChange } from '@/lib/notify-plan-change'
+import { applyBillingAuthorizedPayment, applyBillingPreapproval, BILLING_EXTERNAL_PREFIX } from '@/lib/billing/subscription'
+import { mpBillingFetch, type MpAuthorizedPayment, type MpPreapproval } from '@/lib/billing/mp-api'
 
 /**
  * Verifica la firma HMAC-SHA256 del webhook de MercadoPago.
@@ -48,8 +50,9 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json()
 
-    // Solo procesar eventos de preapproval (suscripcion)
-    if (body.type !== 'subscription_preapproval') {
+    // Eventos de suscripción: cambios de estado (preapproval) y, desde el
+    // cobro automático (rama automatico), cada cobro mensual (authorized_payment).
+    if (body.type !== 'subscription_preapproval' && body.type !== 'subscription_authorized_payment') {
       return NextResponse.json({ received: true })
     }
 
@@ -62,18 +65,32 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Firma invalida' }, { status: 401 })
     }
 
+    await connectDB()
+
+    // Cobro automático: cada cobro mensual de la suscripción.
+    if (body.type === 'subscription_authorized_payment') {
+      const ap = await mpBillingFetch<MpAuthorizedPayment>('GET', `/authorized_payments/${encodeURIComponent(String(dataId))}`)
+      await applyBillingAuthorizedPayment(ap)
+      return NextResponse.json({ received: true })
+    }
+
     // Obtener el preapproval de MP
     const { preApproval } = await getPlatformMPClient()
     const sub = await preApproval.get({ id: dataId })
 
     const externalRef = (sub as any).external_reference ?? ''
+    // Cobro automático («billing:<tenantId>»): se resuelve acá y NO toca el
+    // plan. Va antes del flujo viejo, que espera «<tenantId>:<plan>».
+    if (typeof externalRef === 'string' && externalRef.startsWith(BILLING_EXTERNAL_PREFIX)) {
+      await applyBillingPreapproval({ ...(sub as any), id: String((sub as any).id ?? dataId) } as MpPreapproval)
+      return NextResponse.json({ received: true })
+    }
     // formato: "{tenantId}:{plan}"
     const [tenantId, planKey] = externalRef.split(':')
     if (!tenantId || !planKey) {
       return NextResponse.json({ received: true })
     }
 
-    await connectDB()
     const tenant = await Tenant.findById(tenantId)
     if (!tenant) return NextResponse.json({ received: true })
 

@@ -1,4 +1,5 @@
 import { connectDB } from '@/lib/mongoose'
+import { isBillingHoldActive, STORE_UNAVAILABLE_MESSAGE } from '@/lib/billing/hold'
 import mongoose from 'mongoose'
 import Tenant from '@/models/Tenant'
 import Location from '@/models/Location'
@@ -125,6 +126,10 @@ export async function POST(
 
     const tenant = await resolveTenant(tenantSlug)
     if (!tenant) return NextResponse.json({ error: 'Tenant no encontrado' }, { status: 404 })
+    // Cobro automático, etapa 3: tienda pausada por falta de pago → sin reservas nuevas.
+    if (isBillingHoldActive(tenant as any)) {
+      return NextResponse.json({ error: STORE_UNAVAILABLE_MESSAGE, code: 'STORE_UNAVAILABLE' }, { status: 423 })
+    }
 
     // Plan + feature gate
     if (!canAccess(tenant.plan, 'reservations')) {

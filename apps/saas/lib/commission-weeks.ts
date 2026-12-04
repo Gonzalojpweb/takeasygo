@@ -19,11 +19,11 @@
 //     Los días de pago son los MARTES.
 //     Se comienza a notificar desde el lunes (payFrom = lunes 00:00).
 //     El mismo martes a las 00:00 (dueAt), la semana pasa a "vencida":
-//     si lo vencido supera el umbral ($5.000), se bloquean los pagos por
+//     si lo vencido supera el umbral ($15.000), se bloquean los pagos por
 //     transferencia ese mismo día martes hasta que se registre el pago.
 //       lunes 00:00   cierra → "pendiente" y empieza el aviso en pantalla (payFrom)
 //       martes 00:00  (día de pago) sin pagar → "vencida" (dueAt): bloquea
-//                     transferencias si supera el umbral de $5.000 y notifica que
+//                     transferencias si supera el umbral de $15.000 y notifica que
 //                     ya superaron el límite. Se agradece el pago para avanzar.
 //   · Estados de una semana:
 //       en_curso  → la semana todavía no terminó (comisión acumulada)
@@ -31,11 +31,11 @@
 //       vencida   → inició el martes sin pagarse (martes 00:00 en adelante)
 //       pagada    → no queda nada pendiente
 //   · Bloqueo de transferencias: si lo VENCIDO (semanas que pasaron a martes 00:00
-//     sin pagarse) SUPERA $5.000, el comercio deja de recibir pagos por
+//     sin pagarse) SUPERA $15.000, el comercio deja de recibir pagos por
 //     transferencia (delivery y take away): el cliente solo ve MercadoPago
 //     (y efectivo si lo tiene). Lo pendiente y lo acumulado de la semana
 //     en curso NO bloquean. Se vuelve a habilitar solo en cuanto lo vencido
-//     baja a $5.000 o menos (al pagar por Mercado Pago o registro del superadmin).
+//     baja a $15.000 o menos (al pagar por Mercado Pago o registro del superadmin).
 // ============================================================================
 
 import mongoose, { type Types } from 'mongoose'
@@ -52,7 +52,8 @@ export const COMMISSION_DUE_OFFSET = 1
 /** Semanas hacia atrás que se analizan (lo más viejo impago igual se ve si cae adentro). */
 export const COMMISSION_WINDOW_WEEKS = 26
 /** Deuda VENCIDA a partir de la cual (estrictamente mayor) se apagan las transferencias. @storedAs cents */
-export const TRANSFER_LOCK_THRESHOLD_CENTS = 500_000
+/** 04/12/2026: subido de $5.000 a $15.000 (decisión del dueño). */
+export const TRANSFER_LOCK_THRESHOLD_CENTS = 1_500_000
 
 export type CommissionWeekStatus = 'en_curso' | 'pendiente' | 'vencida' | 'pagada'
 

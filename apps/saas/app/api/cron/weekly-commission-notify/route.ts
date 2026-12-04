@@ -13,7 +13,7 @@ const CRON_SECRET = process.env.CRON_SECRET
  * Cron de notificación semanal de comisiones.
  * Corre lunes y martes a las 09:00 UTC (06:00 ART).
  * - Lunes: comienza a notificar la liquidación disponible y recuerda que el martes
- *   es el día de pago (a las 00:00 se pausan transferencias si supera $5.000).
+ *   es el día de pago (a las 00:00 se pausan transferencias si supera $15.000).
  * - Martes (día de pago): sincroniza estados (vencida desde martes 00:00 local)
  *   y notifica que es el día de pago o que ya superó el límite y están pausadas.
  */

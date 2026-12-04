@@ -17,6 +17,19 @@ export async function getPlatformMPClient() {
   return { client, preApproval: new PreApproval(client) }
 }
 
+/**
+ * Access token de la cuenta de Mercado Pago de TakeasyGO (descifrado). Para
+ * llamadas que el SDK no cubre (p. ej. /authorized_payments). Solo servidor.
+ */
+export async function getPlatformAccessToken(): Promise<string> {
+  await connectDB()
+  const config = await PlatformConfig.findById('platform').lean() as any
+  if (!config?.mercadopago?.isConfigured || !config.mercadopago.accessToken) {
+    throw new Error('MercadoPago de plataforma no configurado. Configuralo en superadmin.')
+  }
+  return decrypt(config.mercadopago.accessToken)
+}
+
 export async function getPlatformWebhookSecret(): Promise<string> {
   await connectDB()
   const config = await PlatformConfig.findById('platform').lean() as any

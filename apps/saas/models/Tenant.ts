@@ -104,6 +104,80 @@ export interface ITenant extends Document {
     nextBillingDate: Date | null
     lastUpdated: Date | null
   }
+  /**
+   * Cobro automático (rama automatico, 03/12/2026 — apps/saas/PLAN-COBRO-AUTOMATICO.md).
+   * Lo edita SOLO el superadmin (/api/superadmin/tenants/[id]/billing).
+   */
+  billing?: {
+    /** Día del mes en que se cobra el plan (1–28, hora de Argentina). null = sin día fijado. */
+    chargeDay: number | null
+    /** Monto mensual que se cobra. null = sin monto cargado. @storedAs cents */
+    monthlyAmountCents: number | null
+    /** Cobro automático de la suscripción encendido (avisos 24 h, cobro y pausa por falta de pago). */
+    autoCharge: boolean
+    /**
+     * Compensación: descontar deudas con TakeasyGO (comisiones de transferencia
+     * y plan impago) de las ventas con Mercado Pago del comercio. Apagada por defecto.
+     */
+    compensation: {
+      enabled: boolean
+      /** Máximo de cada venta que puede ir a la deuda. Default 20. @storedAs percent */
+      maxPercent: number
+      enabledAt: Date | null
+      enabledBy: string | null
+      /** Saldo a favor del comercio (se descontó de más): se usa contra la próxima deuda. @storedAs cents */
+      creditCents?: number
+    }
+    /**
+     * Suscripción de Mercado Pago del cobro automático (etapa 2). Distinta de
+     * `subscription` (flujo viejo de cambio de plan). external_reference
+     * «billing:<tenantId>».
+     */
+    mpSubscription?: {
+      preapprovalId: string | null
+      /** pending = creada, falta que el comercio autorice en el link. */
+      status: 'pending' | 'authorized' | 'paused' | 'cancelled' | null
+      payerEmail: string | null
+      /** Día con el que se autorizó. Si el superadmin lo cambia, hay que volver a autorizar. */
+      chargeDay: number | null
+      /** Monto vigente en Mercado Pago. @storedAs cents */
+      amountCents: number | null
+      authorizedAt: Date | null
+      /** true = el superadmin cambió el día (o se canceló): el comercio tiene que volver a autorizar. */
+      needsReauth: boolean
+      lastSyncError: string | null
+      updatedAt: Date | null
+    }
+    /**
+     * Pausa por falta de pago (etapa 3). DISTINTA de `status: 'paused'` (pausa
+     * manual del superadmin): acá el admin SÍ entra (solo a Facturación para
+     * pagar), la tienda pública se cierra con un mensaje neutro y el POS se
+     * bloquea recién en el próximo cierre de caja, nunca con mesas abiertas.
+     */
+    hold?: {
+      active: boolean
+      since: Date | null
+      /** BillingCharge impago que la causó. */
+      chargeId: string | null
+      /** El POS se bloquea cuando no queden cajas abiertas ni mesas abiertas. */
+      posBlockPending: boolean
+      posBlockedAt: Date | null
+      /** Prórroga del superadmin: no se pausa antes de esta fecha. */
+      extendedUntil: Date | null
+    }
+    /** Última validación de TODAS las cuentas de Mercado Pago (etapa 4, lib/billing/accounts). */
+    accountsCheck?: {
+      checkedAt: Date | null
+      /** true = se probó contra Mercado Pago; false = con lo guardado. */
+      live: boolean
+      status: 'ok' | 'risk' | 'none' | null
+      usableCount: number
+      total: number
+      details: Array<{ accountId: string; label: string; state: string; usable: boolean; note: string | null }>
+    }
+    updatedAt: Date | null
+    updatedBy: string | null
+  }
   // ── Transferencia bancaria ──────────────────────────────────────
   transfer: ITransferConfig
   /** Multi-account transfer — one active at a time */
@@ -612,6 +686,51 @@ const TenantSchema = new Schema<ITenant>(
       },
       nextBillingDate: { type: Date, default: null },
       lastUpdated: { type: Date, default: null },
+    },
+    // Cobro automático (03/12/2026): lo edita solo el superadmin.
+    billing: {
+      chargeDay: { type: Number, default: null, min: 1, max: 28 },
+      monthlyAmountCents: { type: Number, default: null, min: 0 },
+      autoCharge: { type: Boolean, default: false },
+      compensation: {
+        enabled: { type: Boolean, default: false },
+        maxPercent: { type: Number, default: 20, min: 1, max: 100 },
+        enabledAt: { type: Date, default: null },
+        enabledBy: { type: String, default: null },
+        creditCents: { type: Number, default: 0, min: 0 },
+      },
+      mpSubscription: {
+        preapprovalId: { type: String, default: null },
+        status: { type: String, enum: ['pending', 'authorized', 'paused', 'cancelled', null], default: null },
+        payerEmail: { type: String, default: null },
+        chargeDay: { type: Number, default: null },
+        amountCents: { type: Number, default: null },
+        authorizedAt: { type: Date, default: null },
+        needsReauth: { type: Boolean, default: false },
+        lastSyncError: { type: String, default: null },
+        updatedAt: { type: Date, default: null },
+      },
+      hold: {
+        active: { type: Boolean, default: false },
+        since: { type: Date, default: null },
+        chargeId: { type: String, default: null },
+        posBlockPending: { type: Boolean, default: false },
+        posBlockedAt: { type: Date, default: null },
+        extendedUntil: { type: Date, default: null },
+      },
+      accountsCheck: {
+        checkedAt: { type: Date, default: null },
+        live: { type: Boolean, default: false },
+        status: { type: String, enum: ['ok', 'risk', 'none', null], default: null },
+        usableCount: { type: Number, default: 0 },
+        total: { type: Number, default: 0 },
+        details: {
+          type: [{ _id: false, accountId: String, label: String, state: String, usable: Boolean, note: { type: String, default: null } }],
+          default: [],
+        },
+      },
+      updatedAt: { type: Date, default: null },
+      updatedBy: { type: String, default: null },
     },
     branding: {
       primaryColor: { type: String, default: '' },

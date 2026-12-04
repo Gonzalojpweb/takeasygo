@@ -18,6 +18,7 @@ import { MP_PAUSED_CUSTOMER_MESSAGE, canChargeWithMercadoPago, markSplitRevoked 
 import { getBaseUrl } from '@/lib/site-url'
 import { buildMpItems } from '@/lib/payments/mp-items'
 import { withLocationCommercialSettings, type LocationCommercialSettings } from '@/lib/location-resolvers'
+import { compensationForSale } from '@/lib/billing/compensation'
 
 export async function POST(
   request: NextRequest,
@@ -99,9 +100,27 @@ if (!success) {
 
     // ── Marketplace fee (platform commission) ─────────────────────────────────
     // Solo se envía cuando OAuth está conectado y vigente
-    const marketplaceFee = oauthValid
+    const commissionFee = oauthValid
       ? pricing.platformFeeAmount
       : undefined
+    // Cobro automático, etapa 5 (compensación): si el superadmin la encendió,
+    // se suma al split lo que el comercio debe a TakeasyGO (plan impago y
+    // comisiones de transferencia), con tope por venta. Va aparte de la
+    // comisión del pedido (platformFeeAmount no lo incluye). Nunca corta el cobro.
+    let compensationCents = 0
+    if (commissionFee !== undefined) {
+      compensationCents = await compensationForSale({
+        tenant: tenant as never,
+        accountId: account.accountId ?? null,
+        saleCents: order.total,
+        platformFeeCents: commissionFee,
+        orderId: order._id,
+      }).catch((err) => {
+        console.error('[create-preference] compensación:', (err as Error)?.message)
+        return 0
+      })
+    }
+    const marketplaceFee = commissionFee !== undefined ? commissionFee + compensationCents : undefined
 
     // ── Ítems de MP (descuento QR proporcional, sin líneas a $0) ──────────
     // Ver lib/payments/mp-items.ts: los platos de un combo y los premios van a
@@ -142,8 +161,12 @@ if (!success) {
     // Lo que efectivamente se le descuenta al comercio en el split queda
     // registrado en el pedido (reportes y desglose del superadmin).
     let paymentDirty = false
-    if (marketplaceFee !== undefined && order.payment.platformFeeAmount !== marketplaceFee) {
-      order.payment.platformFeeAmount = marketplaceFee
+    if (commissionFee !== undefined && order.payment.platformFeeAmount !== commissionFee) {
+      order.payment.platformFeeAmount = commissionFee
+      paymentDirty = true
+    }
+    if ((order.payment.compensationCents ?? 0) !== compensationCents) {
+      order.payment.compensationCents = compensationCents
       paymentDirty = true
     }
     if (!order.payment.mpAccountId) {
