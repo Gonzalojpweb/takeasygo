@@ -246,7 +246,7 @@ export default function TenantBillingPanel({ tenantId }: { tenantId: string }) {
               <span className="block font-semibold">Descontar deudas de las ventas con Mercado Pago</span>
               <span className="block text-xs text-muted-foreground">
                 Si el comercio debe comisiones de transferencia o el plan, se descuenta de sus ventas con Mercado Pago (de cualquiera de sus cuentas), como máximo el % de abajo de cada venta.
-                El comercio ve todo explicado en Comisiones. Todavía no descuenta: se activa en la etapa de compensación.
+                Solo con cuentas que sirven (semáforo de arriba). Al encenderlo se le avisa al comercio, que ve todo explicado en Comisiones → «Descuentos en tus ventas».
               </span>
             </span>
             <Switch on={compOn} onChange={setCompOn} label="Descontar deudas de las ventas con Mercado Pago" />

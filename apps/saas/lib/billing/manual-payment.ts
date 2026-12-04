@@ -95,23 +95,31 @@ export async function applyManualBillingPayment(payment: MpPaymentLite, now: Dat
   if (!charge.mpPaymentIds.includes(String(payment.id))) charge.mpPaymentIds.push(String(payment.id))
   await charge.save()
 
-  const tenant = await Tenant.findById(charge.tenantId).select('_id billing.mpSubscription').lean<{ _id: Types.ObjectId; billing?: { mpSubscription?: { preapprovalId?: string | null; status?: string | null } } }>()
-  const sub = tenant?.billing?.mpSubscription
-  if (tenant && wasRetrying && sub?.preapprovalId && sub.status === 'authorized') {
-    // Mercado Pago podría volver a intentar este mismo cobro: se corta la
-    // suscripción y el comercio la vuelve a autorizar para los meses que vienen.
-    await mpBillingFetch('PUT', `/preapproval/${encodeURIComponent(sub.preapprovalId)}`, { status: 'cancelled' })
-      .catch((e) => console.error('[billing] no se pudo cancelar la suscripción tras el pago manual:', (e as Error)?.message))
-    await Tenant.updateOne({ _id: tenant._id }, { $set: { 'billing.mpSubscription.status': 'cancelled', 'billing.mpSubscription.needsReauth': true, 'billing.mpSubscription.updatedAt': now } })
-    await SystemAnnouncement.create({
-      title: 'Volvé a autorizar el cobro automático',
-      content: '<p>Recibimos tu pago, ¡gracias! Para que los próximos meses se cobren solos, entrá a <b>Facturación</b> y volvé a autorizar el cobro automático en Mercado Pago.</p>',
-      type: 'alert',
-      status: 'published',
-      targetTenantIds: [tenant._id],
-      expiresAt: new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000),
-    })
-  }
+  if (wasRetrying) await stopSubscriptionRetries(charge.tenantId, now)
   await liftHold(charge.tenantId, now)
+  return true
+}
+
+/**
+ * Un cobro que Mercado Pago seguía reintentando se pagó por otro lado («Pagar
+ * ahora», descuento en ventas o el superadmin): se corta la suscripción para
+ * que no lo cobre dos veces y el comercio la vuelve a autorizar para los
+ * meses siguientes (aviso en el panel).
+ */
+export async function stopSubscriptionRetries(tenantId: Types.ObjectId | string, now: Date = new Date()): Promise<boolean> {
+  const tenant = await Tenant.findById(tenantId).select('_id billing.mpSubscription').lean<{ _id: Types.ObjectId; billing?: { mpSubscription?: { preapprovalId?: string | null; status?: string | null } } }>()
+  const sub = tenant?.billing?.mpSubscription
+  if (!tenant || !sub?.preapprovalId || sub.status !== 'authorized') return false
+  await mpBillingFetch('PUT', `/preapproval/${encodeURIComponent(sub.preapprovalId)}`, { status: 'cancelled' })
+    .catch((e) => console.error('[billing] no se pudo cancelar la suscripción:', (e as Error)?.message))
+  await Tenant.updateOne({ _id: tenant._id }, { $set: { 'billing.mpSubscription.status': 'cancelled', 'billing.mpSubscription.needsReauth': true, 'billing.mpSubscription.updatedAt': now } })
+  await SystemAnnouncement.create({
+    title: 'Volvé a autorizar el cobro automático',
+    content: '<p>Recibimos el pago de tu plan, ¡gracias! Para que los próximos meses se cobren solos, entrá a <b>Facturación</b> y volvé a autorizar el cobro automático en Mercado Pago.</p>',
+    type: 'alert',
+    status: 'published',
+    targetTenantIds: [tenant._id],
+    expiresAt: new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000),
+  })
   return true
 }

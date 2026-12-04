@@ -125,6 +125,8 @@ export interface ITenant extends Document {
       maxPercent: number
       enabledAt: Date | null
       enabledBy: string | null
+      /** Saldo a favor del comercio (se descontó de más): se usa contra la próxima deuda. @storedAs cents */
+      creditCents?: number
     }
     /**
      * Suscripción de Mercado Pago del cobro automático (etapa 2). Distinta de
@@ -695,6 +697,7 @@ const TenantSchema = new Schema<ITenant>(
         maxPercent: { type: Number, default: 20, min: 1, max: 100 },
         enabledAt: { type: Date, default: null },
         enabledBy: { type: String, default: null },
+        creditCents: { type: Number, default: 0, min: 0 },
       },
       mpSubscription: {
         preapprovalId: { type: String, default: null },

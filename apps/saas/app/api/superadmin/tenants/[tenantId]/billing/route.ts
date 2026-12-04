@@ -10,6 +10,7 @@ import { BILLING_CONFIG, type BillablePlan } from '@/lib/billing-config'
 import { COMPENSATION_DEFAULT_MAX_PERCENT, nextDueAt, sanitizeBillingInput } from '@/lib/billing/schedule'
 import { ensureUpcomingCharge } from '@/lib/billing/reminders'
 import { syncBillingSubscription } from '@/lib/billing/subscription'
+import { notifyCompensationEnabled } from '@/lib/billing/compensation-notify'
 
 // ============================================================================
 // /api/superadmin/tenants/[tenantId]/billing — cobro automático del comercio
@@ -167,6 +168,11 @@ export async function PUT(request: NextRequest, { params }: Params) {
       { tenantId: before._id, status: 'scheduled', reminderSentAt: null, dueAt: { $gt: now } },
       { $set: { status: 'cancelled' } },
     )
+  }
+
+  // Etapa 5: al encender la compensación, el comercio recibe la explicación.
+  if (input.compensation.enabled && !wasCompensating) {
+    await notifyCompensationEnabled(before, input.compensation.maxPercent).catch((e) => console.error('[superadmin/billing] aviso compensación:', (e as Error)?.message))
   }
 
   // Lleva Mercado Pago a lo que quedó: cancela si se apagó, pide reautorizar si

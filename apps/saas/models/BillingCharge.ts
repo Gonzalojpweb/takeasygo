@@ -42,6 +42,8 @@ export interface IBillingCharge extends Document {
   /** Último estado del pago según Mercado Pago (approved, rejected, …) y su detalle. */
   lastPaymentStatus: string | null
   lastStatusDetail: string | null
+  /** Saldado con descuentos en las ventas (etapa 5). Cuando llega al monto, el cobro queda pagado. @storedAs cents */
+  compensatedCents: number
   createdAt: Date
   updatedAt: Date
 }
@@ -59,6 +61,7 @@ const BillingChargeSchema = new Schema<IBillingCharge>(
     failedAt: { type: Date, default: null },
     lastPaymentStatus: { type: String, default: null },
     lastStatusDetail: { type: String, default: null },
+    compensatedCents: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true },
 )
