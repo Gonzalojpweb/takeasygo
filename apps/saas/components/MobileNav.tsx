@@ -9,9 +9,11 @@ import { Button } from '@/components/ui/button'
 interface Props {
     children: React.ReactNode
     title?: string
+    /** 04/12/2026: algo a la izquierda del título (la campanita de novedades del admin). */
+    leading?: React.ReactNode
 }
 
-export default function MobileNav({ children, title = 'Menu Platform' }: Props) {
+export default function MobileNav({ children, title = 'Menu Platform', leading }: Props) {
     const [open, setOpen] = useState(false)
     const pathname = usePathname()
     const [mounted, setMounted] = useState(false)
@@ -43,6 +45,7 @@ export default function MobileNav({ children, title = 'Menu Platform' }: Props) 
     return (
         <header className="lg:hidden flex items-center justify-between p-4 border-b border-border bg-card/50 backdrop-blur-md sticky top-0 z-30">
             <div className="flex items-center gap-3">
+                {leading}
                 <h1 className="text-foreground font-bold text-lg tracking-tight">{title}</h1>
             </div>
             <Sheet open={open} onOpenChange={setOpen}>

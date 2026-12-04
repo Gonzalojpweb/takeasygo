@@ -5,6 +5,7 @@ import type { Types } from 'mongoose'
 import User from '@/models/User'
 import SystemAnnouncement from '@/models/SystemAnnouncement'
 import { escapeHtml, sendEmail } from '@/lib/email'
+import { compensationGuide } from '@/lib/announcements/guide'
 
 export async function notifyCompensationEnabled(tenant: { _id: Types.ObjectId; name: string; slug: string }, maxPercent: number): Promise<void> {
   const appUrl = process.env.NEXTAUTH_URL ?? 'https://takeasygo.com'
@@ -18,9 +19,13 @@ export async function notifyCompensationEnabled(tenant: { _id: Types.ObjectId; n
     'Si no debés nada, no se descuenta nada. En <b>Comisiones → Descuentos en tus ventas</b> ves cuánto se descontó, en qué venta y cuánto te falta, y podés pagar el resto cuando quieras.',
   ]
   await SystemAnnouncement.create({
-    title: 'Nuevo: tus deudas con TakeasyGO se descuentan solas de tus ventas',
+    title: 'Nuevo: tus comisiones se pagan solas desde tu Mercado Pago',
     content: paragraphs.map((p) => `<p>${p}</p>`).join(''),
-    type: 'update',
+    type: 'feature',
+    // 04/12/2026: guía visual paso a paso (antes era un párrafo) y aceptación.
+    guide: compensationGuide(maxPercent),
+    templateKey: 'mp-commission-compensation-2026-12',
+    requiresConsent: true,
     status: 'published',
     targetTenantIds: [tenant._id],
     expiresAt: new Date(Date.now() + 21 * 24 * 60 * 60 * 1000),

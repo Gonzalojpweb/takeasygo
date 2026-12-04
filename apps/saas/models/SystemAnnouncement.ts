@@ -53,6 +53,13 @@ const SystemAnnouncementSchema = new Schema<ISystemAnnouncement>(
   { timestamps: true }
 )
 
+// 04/12/2026: los avisos automáticos (cobros, comisiones, Rapiboy, red…) se
+// crean «published» sin publishedAt y quedaban al fondo de Novedades. Todo
+// anuncio publicado lleva su fecha de publicación.
+SystemAnnouncementSchema.pre('save', function () {
+  if (this.status === 'published' && !this.publishedAt) this.publishedAt = new Date()
+})
+
 // TTL index: borra documentos cuando expiresAt queda en el pasado
 // expiresAt: null → nunca se borra (anuncio principal)
 // expiresAt: fecha → se borra cuando esa fecha pasa (recordatorios semanales, 90 días)

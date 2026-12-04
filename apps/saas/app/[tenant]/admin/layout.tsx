@@ -11,6 +11,7 @@ import { resolveModules } from '@/lib/verticals'
 import NetworkMember from '@/models/NetworkMember'
 import DesktopSidebar from '@/components/admin/DesktopSidebar'
 import AdminTopBar from '@/components/admin/AdminTopBar'
+import NotificationBell from '@/components/admin/NotificationBell'
 import BrandSwitcher from '@/components/admin/BrandSwitcher'
 import { getMyOrganizations, rememberLastBrand, switcherBrands, type SwitcherBrand } from '@/lib/organizations/me'
 import { getOrgAccessMode } from '@/lib/org-access'
@@ -253,14 +254,14 @@ export default async function AdminLayout({
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden relative z-20">
           {/* Mobile Header */}
-          <MobileNav>
+          <MobileNav leading={isAdminOrManager ? <NotificationBell tenantSlug={tenant} initialCount={unreadAnnouncements} variant="mobile" /> : undefined}>
             <AdminSidebar {...sidebarProps} isExpanded={true} />
           </MobileNav>
 
           {switcher && <BrandSwitcher current={tenant} currentName={tenantDoc?.name ?? tenant} brands={switcher} />}
 
           {/* Top Bar — sede selector + section title */}
-          <AdminTopBar />
+          <AdminTopBar tenantSlug={tenant} showBell={isAdminOrManager} unreadCount={unreadAnnouncements} />
 
           {/* Main Content */}
           <main className="flex-1 min-h-0 overflow-hidden bg-background flex flex-col" data-lenis-prevent>

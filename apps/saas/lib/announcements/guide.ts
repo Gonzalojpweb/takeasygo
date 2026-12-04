@@ -320,3 +320,64 @@ export const ANNOUNCEMENT_TEMPLATES: AnnouncementTemplate[] = [
 export function getAnnouncementTemplate(key: unknown): AnnouncementTemplate | null {
   return ANNOUNCEMENT_TEMPLATES.find((t) => t.key === key) ?? null
 }
+
+// ─── Guías de los avisos automáticos (04/12/2026) ───────────────────────────
+// Los avisos que crea el sistema por comercio (descuento de deudas al
+// encenderlo, recordatorio del cobro del plan) usan la misma guía visual que
+// los anuncios, con los datos reales de ese comercio.
+
+const pesos = (n: number) => `$${Math.round(n).toLocaleString('es-AR')}`
+
+/** Guía «tus comisiones se pagan solas» con el tope por pedido de ESE comercio. */
+export function compensationGuide(maxPercent: number): AnnouncementGuide {
+  const base = getAnnouncementTemplate('mp-commission-compensation-2026-12')!.guide
+  const pct = Math.max(1, Math.min(100, Math.round(maxPercent)))
+  const ex = 10_000
+  const toDebt = Math.round((ex * pct) / 100)
+  const json = JSON.stringify(base).split('20 %').join(`${pct} %`)
+  const guide = JSON.parse(json) as AnnouncementGuide
+  for (const page of guide.pages) {
+    if (page.example) {
+      page.example.rows = [
+        { label: 'Pedido', value: pesos(ex) },
+        { label: 'Va a tu deuda con TakeasyGO (como máximo)', value: pesos(toDebt) },
+        { label: 'Te llega a vos', value: pesos(ex - toDebt), strong: true },
+      ]
+    }
+  }
+  return guide
+}
+
+/** Guía del recordatorio «mañana se cobra tu plan» (no pide aceptación). */
+export function billingReminderGuide(p: { amount: string; day: string }): AnnouncementGuide {
+  return {
+    version: 1,
+    accent: '#f74211',
+    acceptLabel: 'Entendido',
+    acknowledgements: [
+      `Sé que el ${p.day} se cobra mi plan (${p.amount}) y reviso que haya saldo.`,
+      'Sé que si el cobro no se puede hacer tengo 48 horas para pagar desde Facturación.',
+    ],
+    cta: { label: 'Ver mi plan', adminPath: 'billing' },
+    pages: [
+      {
+        icon: 'calendar',
+        kicker: 'Recordatorio',
+        title: 'Mañana se cobra tu plan',
+        lead: `Te avisamos con un día de anticipación para que no tengas sorpresas: el **${p.day}** se cobra solo tu plan de TakeasyGO.`,
+        example: {
+          label: 'Tu próximo cobro',
+          rows: [
+            { label: 'Día', value: p.day },
+            { label: 'Monto', value: p.amount, strong: true },
+          ],
+        },
+        callouts: [
+          { tone: 'brand', icon: 'wallet', title: 'Revisá tu medio de pago', text: 'Que tu cuenta de Mercado Pago tenga saldo o que la tarjeta esté al día. No tenés que hacer nada más: se cobra solo.' },
+          { tone: 'info', icon: 'shield', title: 'Si el cobro no sale', text: 'Tenés **48 horas** para pagar con el botón **«Pagar ahora»** de Facturación. Pasado ese plazo la tienda online se pausa hasta que se pague, y vuelve sola apenas se acredita.' },
+          SPAM_CALLOUT,
+        ],
+      },
+    ],
+  }
+}

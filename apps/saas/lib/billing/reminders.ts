@@ -18,6 +18,7 @@ import BillingCharge from '@/models/BillingCharge'
 import SystemAnnouncement from '@/models/SystemAnnouncement'
 import { escapeHtml, sendEmail } from '@/lib/email'
 import { cycleKeyOf, formatDueDay, formatPesos, isInReminderWindow, nextDueAt } from '@/lib/billing/schedule'
+import { billingReminderGuide } from '@/lib/announcements/guide'
 
 interface BillingTenant {
   _id: Types.ObjectId
@@ -91,6 +92,8 @@ async function sendReminder(tenant: BillingTenant, charge: { dueAt: Date; amount
     status: 'published',
     targetTenantIds: [tenant._id],
     expiresAt: new Date(charge.dueAt.getTime() + 24 * 60 * 60 * 1000),
+    // 04/12/2026: tarjeta visual con el día, el monto y qué pasa si no sale.
+    guide: billingReminderGuide({ amount, day }),
   })
 
   const admins = await User.find({ tenantId: tenant._id, role: 'admin' }).select('email').lean<Array<{ email?: string }>>()

@@ -13,6 +13,7 @@ import { usePathname } from 'next/navigation'
 import { MapPin, ChevronDown, Check, Building2, Globe } from 'lucide-react'
 import { useAdminLocation } from '@/contexts/AdminLocationContext'
 import { getLocationColor } from '@/lib/location-colors'
+import NotificationBell from '@/components/admin/NotificationBell'
 
 const SECTION_LABELS: Record<string, string> = {
   dashboard: 'Dashboard',
@@ -55,7 +56,14 @@ function getSectionLabel(pathname: string): string {
   return 'Panel de control'
 }
 
-export default function AdminTopBar() {
+interface Props {
+  tenantSlug?: string
+  /** 04/12/2026: campanita de novedades (admin y encargado). */
+  showBell?: boolean
+  unreadCount?: number
+}
+
+export default function AdminTopBar({ tenantSlug, showBell = false, unreadCount = 0 }: Props = {}) {
   const { locations, activeLocation, activeColor, setActiveLocation, isAllLocations, assignedLocations, userRole } = useAdminLocation()
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
@@ -79,19 +87,31 @@ export default function AdminTopBar() {
   // Close on route change
   useEffect(() => { setOpen(false) }, [pathname])
 
-  if (visibleLocations.length <= 1) return null
+  const multiLocation = visibleLocations.length > 1
+  const bell = showBell && !!tenantSlug
+  // Sin varias sedes ni campanita no hay nada que mostrar. Con una sola sede la
+  // barra queda solo en compu (en el celular la campanita va en el encabezado).
+  if (!multiLocation && !bell) return null
 
   return (
     <div
-      className="sticky top-0 z-30 flex items-center justify-between gap-4 px-4 md:px-8 lg:px-10 py-3 border-b border-border/50"
+      className={`sticky top-0 z-30 items-center justify-between gap-4 px-4 md:px-8 lg:px-10 py-3 border-b border-border/50 ${multiLocation ? 'flex' : 'hidden lg:flex'}`}
       style={{ backgroundColor: 'var(--tgo-card, #FBF9F7)' }}
     >
-      {/* Left: Section title */}
-      <h1 className="text-lg font-semibold text-foreground truncate">
-        {sectionLabel}
-      </h1>
+      {/* Left: campanita de novedades + título de la sección */}
+      <div className="flex min-w-0 items-center gap-3">
+        {bell && (
+          <div className="hidden lg:block">
+            <NotificationBell tenantSlug={tenantSlug!} initialCount={unreadCount} />
+          </div>
+        )}
+        <h1 className="text-lg font-semibold text-foreground truncate">
+          {sectionLabel}
+        </h1>
+      </div>
 
       {/* Right: Location selector */}
+      {multiLocation && (
       <div className="relative shrink-0" ref={dropdownRef}>
         <button
           onClick={() => setOpen(!open)}
@@ -172,6 +192,7 @@ export default function AdminTopBar() {
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }

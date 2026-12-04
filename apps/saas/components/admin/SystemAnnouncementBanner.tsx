@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Sparkles, ArrowUpCircle, AlertTriangle, Wrench, ChevronRight, ShieldCheck } from 'lucide-react'
 import AnnouncementGuideModal from '@/components/announcements/AnnouncementGuide'
+import { notifyAnnouncementsChanged } from '@/components/admin/NotificationBell'
 import type { AnnouncementGuide } from '@/lib/announcements/guide'
 
 interface Announcement {
@@ -97,6 +98,7 @@ export function SystemAnnouncementBanner({ tenantSlug, canAccept = false }: Prop
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ announcementIds: ids }),
       })
+      notifyAnnouncementsChanged()
     } catch {}
   }, [tenantSlug])
 
@@ -108,6 +110,7 @@ export function SystemAnnouncementBanner({ tenantSlug, canAccept = false }: Prop
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ announcementIds: ids, action: 'accept' }),
       })
+      notifyAnnouncementsChanged()
     } catch {}
     setAccepting(false)
   }, [tenantSlug])
