@@ -12,6 +12,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { runAccountsCheck } from '@/lib/billing/accounts'
 import type { Types } from 'mongoose'
 import { connectDB } from '@/lib/mongoose'
 import Tenant from '@/models/Tenant'
@@ -32,6 +33,8 @@ export async function GET(request: NextRequest) {
     let unknown = 0
     for (const t of tenants) {
       const results = await checkSplitHealth(t)
+      // Cobro automático, etapa 4: deja guardado el semáforo de todas las cuentas.
+      await runAccountsCheck(t._id).catch((e) => console.error(`[cron/mp-split-health] cuentas ${t.slug}:`, (e as Error)?.message))
       revoked += results.filter((r) => r.result === 'revoked').length
       unknown += results.filter((r) => r.result === 'unknown').length
     }

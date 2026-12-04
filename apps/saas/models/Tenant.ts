@@ -163,6 +163,16 @@ export interface ITenant extends Document {
       /** Prórroga del superadmin: no se pausa antes de esta fecha. */
       extendedUntil: Date | null
     }
+    /** Última validación de TODAS las cuentas de Mercado Pago (etapa 4, lib/billing/accounts). */
+    accountsCheck?: {
+      checkedAt: Date | null
+      /** true = se probó contra Mercado Pago; false = con lo guardado. */
+      live: boolean
+      status: 'ok' | 'risk' | 'none' | null
+      usableCount: number
+      total: number
+      details: Array<{ accountId: string; label: string; state: string; usable: boolean; note: string | null }>
+    }
     updatedAt: Date | null
     updatedBy: string | null
   }
@@ -704,6 +714,17 @@ const TenantSchema = new Schema<ITenant>(
         posBlockPending: { type: Boolean, default: false },
         posBlockedAt: { type: Date, default: null },
         extendedUntil: { type: Date, default: null },
+      },
+      accountsCheck: {
+        checkedAt: { type: Date, default: null },
+        live: { type: Boolean, default: false },
+        status: { type: String, enum: ['ok', 'risk', 'none', null], default: null },
+        usableCount: { type: Number, default: 0 },
+        total: { type: Number, default: 0 },
+        details: {
+          type: [{ _id: false, accountId: String, label: String, state: String, usable: Boolean, note: { type: String, default: null } }],
+          default: [],
+        },
       },
       updatedAt: { type: Date, default: null },
       updatedBy: { type: String, default: null },

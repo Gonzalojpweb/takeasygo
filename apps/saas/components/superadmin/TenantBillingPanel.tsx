@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { CalendarClock, Loader2, Save } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import MpAccountsCheck from '@/components/superadmin/MpAccountsCheck'
 
 interface BillingView {
   hold: { active: boolean; since: string | null; posBlockPending: boolean; posBlockedAt: string | null; extendedUntil: string | null }
@@ -268,6 +269,8 @@ export default function TenantBillingPanel({ tenantId }: { tenantId: string }) {
             </span>
           </div>
         </div>
+
+        <MpAccountsCheck tenantId={tenantId} />
 
         {data.billing.autoCharge && (() => {
           const a = data.authorization
