@@ -63,6 +63,11 @@ interface CheckoutPanelProps {
    * `appliedCents` > 0 ⇒ se muestra lo que suma; `onEdit` abre el diálogo.
    */
   priceAdjust?: { appliedCents: number; label?: string; onEdit: () => void }
+  /**
+   * 03/12/2026 (Mostrador): beneficio de la red de comercios. `appliedCents`
+   * > 0 ⇒ ya aplicado (se muestra el ahorro); si no, `onApply` escanea el QR.
+   */
+  networkBenefit?: { appliedCents: number; label?: string; onApply: () => void }
   /** 29/11/2026: volver (el Context Panel no se muestra en el cobro). */
   onBack?: { label: string; onClick: () => void }
   /** «Dividir cuenta» desde la mesa: abre directo en «Por platos». */
@@ -107,7 +112,7 @@ export function isClubPhoneValid(phone: string): boolean {
   return digits.length === 0 || (digits.length >= 8 && digits.length <= 15)
 }
 
-export function CheckoutPanel({ total, busy = false, onConfirm, sendToKitchen, clubPhone, invoice, splitLines, guests, discount, priceAdjust, onBack, startSplit = false, tips = true }: CheckoutPanelProps) {
+export function CheckoutPanel({ total, busy = false, onConfirm, sendToKitchen, clubPhone, invoice, splitLines, guests, discount, priceAdjust, networkBenefit, onBack, startSplit = false, tips = true }: CheckoutPanelProps) {
   const [parts, setParts] = useState<CheckoutPart[]>([])
   const [amountText, setAmountText] = useState<Record<string, string>>({})
   const [received, setReceived] = useState("")
@@ -220,6 +225,17 @@ export function CheckoutPanel({ total, busy = false, onConfirm, sendToKitchen, c
               <button type="button" className="btn btn-secondary btn-sm" onClick={discount.onEdit}>
                 % {discount.appliedCents > 0 ? "Cambiar descuento" : "Descuento"}
               </button>
+            </div>
+          )}
+          {networkBenefit && (
+            <div className="checkout-discount">
+              {networkBenefit.appliedCents > 0 ? (
+                <span className="text-success">Beneficio de la red {networkBenefit.label ? `${networkBenefit.label} ` : ""}−{formatCurrency(networkBenefit.appliedCents)}</span>
+              ) : (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={networkBenefit.onApply}>
+                  🎁 Beneficio de la red
+                </button>
+              )}
             </div>
           )}
           {priceAdjust && (

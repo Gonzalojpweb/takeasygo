@@ -51,7 +51,7 @@ import { PriceAdjustDialog } from "../shared/PriceAdjustDialog"
 import { NetworkBenefitDialog } from "../shared/NetworkBenefitDialog"
 import { useDiscountPolicy, evaluateForCurrentUser } from "../../services/discount-policy"
 import { formatCurrency, timeAgo } from "../../utils/format"
-import { fireCourse, recordPayments, takeOfflineInvoiceReason, settleToDelivered, setOrderCustomerPhone, voidSentItem, type ItemVoidReason, discountOrderLine, removeOrderLineDiscount, discountTable, removeTableDiscounts, type DiscountRequest, discountOrder, discountOrderLines, expectedDiscountCents, DISCOUNT_REASONS, reprintComanda, applyNetworkBenefit, adjustOrderPrice, adjustOrderLinesPrice, removeOrderPriceAdjust, adjustTablePrice, removeTablePriceAdjust, PRICE_ADJUST_REASONS, type PriceAdjustRequest } from "../../services/order"
+import { fireCourse, recordPayments, takeOfflineInvoiceReason, settleToDelivered, setOrderCustomerPhone, voidSentItem, type ItemVoidReason, discountOrderLine, removeOrderLineDiscount, discountTable, removeTableDiscounts, type DiscountRequest, discountOrder, discountOrderLines, expectedDiscountCents, DISCOUNT_REASONS, reprintComanda, applyNetworkBenefit, cancelOrder, adjustOrderPrice, adjustOrderLinesPrice, removeOrderPriceAdjust, adjustTablePrice, removeTablePriceAdjust, PRICE_ADJUST_REASONS, type PriceAdjustRequest } from "../../services/order"
 import { printPrecuenta, voidTable } from "../../services/table"
 import type { TableVoidReason } from "@takeasygo/business/browser"
 import { sendWaiterOrderToKitchen } from "../../services/waiter-order"
@@ -249,6 +249,12 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
   // Fase D: descuento a la cuenta de la mesa o a un plato.
   const [discountTarget, setDiscountTarget] = useState<{ scope: "table" } | { scope: "line"; order: Order; item: OrderItem } | null>(null)
   const [benefitOpen, setBenefitOpen] = useState(false)
+  // Mostrador (03/12/2026): beneficio de la red. El QR del cliente dura 30 s,
+  // así que la venta se crea en el server al escanear y el cobro sigue sobre
+  // esa misma orden (mismo id: el alta del cobro es idempotente).
+  const [mostradorBenefit, setMostradorBenefit] = useState<{ orderId: string; discountCents: number; kitchen: boolean; title: string; signature: string } | null>(null)
+  const mostradorBenefitRef = useRef<typeof mostradorBenefit>(null)
+  const [mostradorBenefitScan, setMostradorBenefitScan] = useState<{ orderId: string; kitchen: boolean } | null>(null)
   const [discountBusy, setDiscountBusy] = useState(false)
   // Fase E: descuento del Mostrador. Se elige ANTES de cobrar (la orden nace
   // al cobrar) y se aplica en el server justo después de crearla.
@@ -707,6 +713,18 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
   useEffect(() => {
     pendingOrderIdRef.current = null
   }, [cart])
+
+  // Beneficio de la red ya aplicado y la venta cambió (otro plato, otra
+  // cantidad): se cancela esa orden (el server le devuelve el beneficio al
+  // cliente) y se pide escanear de nuevo.
+  useEffect(() => {
+    const applied = mostradorBenefitRef.current
+    if (!applied || !tenantId || applied.signature === cartSignature) return
+    mostradorBenefitRef.current = null
+    setMostradorBenefit(null)
+    void cancelOrder(tenantId, applied.orderId).catch(() => {})
+    showToast("Cambió la venta: el beneficio volvió al cliente, escanealo de nuevo al cobrar", "info")
+  }, [cartSignature, tenantId, showToast])
 
   // ── Mesa ocupada al cargar (sin cobro) ─────────────────────────────────
   // El Salón muestra la mesa ocupada en cuanto el cajero empieza a cargar,
@@ -1351,7 +1369,8 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
   //    mostrador enviado a cocina queda en Mostrador → «Para entregar».
   const handlePay = useCallback(async (parts: CheckoutPart[], meta?: CheckoutMeta) => {
     if (!tenantId || paying) return
-    const keepForKitchen = view === "mostrador" && sendToKitchen
+    // Con beneficio de la red, la orden ya existe: se respeta cómo nació.
+    const keepForKitchen = view === "mostrador" && (mostradorBenefitRef.current ? mostradorBenefitRef.current.kitchen : sendToKitchen)
     const tableId = selectedTableId ?? `mostrador-${Date.now()}`
     setPaying(true)
     setCharging({
@@ -1374,6 +1393,10 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
         return
       }
 
+      if (mostradorBenefitRef.current && (mostradorDiscount || mostradorPriceAdjust || Object.keys(mostradorLineDiscounts).length > 0 || Object.keys(mostradorLineAdjusts).length > 0)) {
+        showErrorToast("El beneficio de la red no se combina con descuentos ni con otro precio: quitalos para cobrar.")
+        return
+      }
       const lineDiscountEntries = !selectedTableId && !mostradorDiscount ? Object.entries(mostradorLineDiscounts) : []
       const lineAdjustEntries = !selectedTableId && !mostradorPriceAdjust ? Object.entries(mostradorLineAdjusts) : []
       if (!selectedTableId && (mostradorPriceAdjust || lineAdjustEntries.length > 0) && !getOfflineStatus().online) {
@@ -1388,7 +1411,8 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
       const toCharge: Order[] = [...unpaidTableOrders]
 
       if (cart.length > 0) {
-        const orderId = pendingOrderIdRef.current ?? crypto.randomUUID()
+        // Con beneficio de la red aplicado, se cobra ESA orden (ya descontada).
+        const orderId = mostradorBenefitRef.current?.orderId ?? pendingOrderIdRef.current ?? crypto.randomUUID()
         pendingOrderIdRef.current = orderId
         ownOrderIdsRef.current.add(orderId)
         let order = await createOrder(tableId, cartToOrderItems(), undefined, undefined, {
@@ -1573,6 +1597,9 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
       if (clubPhoneFailed) showErrorToast("El cobro quedó registrado, pero no se pudo guardar el celular del club.")
       setClubPhone("")
       pendingOrderIdRef.current = null
+      // La venta con beneficio quedó cobrada: no se cancela al vaciar el carrito.
+      mostradorBenefitRef.current = null
+      setMostradorBenefit(null)
       setCart([])
       setMostradorDiscount(null)
       setMostradorLineDiscounts({})
@@ -1594,7 +1621,36 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
     }
   }, [tenantId, paying, view, sendToKitchen, clubPhone, selectedTableId, selectedTable, unpaidTableOrders, tableOrders, cart.length, cartToOrderItems, createOrder, occupyTable, bindTableOrder, freeTable, processPayment, jwt, showErrorToast, fiscalConfig, invoiceChoice, pointEnabled, mostradorDiscount, mostradorLineDiscounts, mostradorPriceAdjust, mostradorLineAdjusts, cart])
 
+  // Mostrador: «Beneficio de la red» en el cobro.
+  const openMostradorBenefit = useCallback(async () => {
+    if (!tenantId || cart.length === 0 || paying) return
+    if (!getOfflineStatus().online) {
+      showErrorToast("El beneficio de la red se valida en línea: esperá a tener internet.")
+      return
+    }
+    if (mostradorDiscount || mostradorPriceAdjust || Object.keys(mostradorLineDiscounts).length > 0 || Object.keys(mostradorLineAdjusts).length > 0) {
+      showErrorToast("El beneficio de la red no se combina con descuentos ni con otro precio: quitalos para usarlo.")
+      return
+    }
+    try {
+      const orderId = pendingOrderIdRef.current ?? crypto.randomUUID()
+      pendingOrderIdRef.current = orderId
+      ownOrderIdsRef.current.add(orderId)
+      const kitchen = sendToKitchen
+      await createOrder(`mostrador-${Date.now()}`, cartToOrderItems(), undefined, undefined, { id: orderId, status: kitchen ? "confirmed" : "pending" })
+      setMostradorBenefitScan({ orderId, kitchen })
+    } catch (err) {
+      showErrorToast(describePosError(err, "No se pudo preparar la venta para el beneficio. Intentá de nuevo."))
+    }
+  }, [tenantId, cart.length, paying, mostradorDiscount, mostradorPriceAdjust, mostradorLineDiscounts, mostradorLineAdjusts, sendToKitchen, createOrder, cartToOrderItems, showErrorToast])
+
   const handleNewSale = useCallback(() => {
+    const pendingBenefit = mostradorBenefitRef.current
+    if (pendingBenefit && tenantId) {
+      mostradorBenefitRef.current = null
+      setMostradorBenefit(null)
+      void cancelOrder(tenantId, pendingBenefit.orderId).catch(() => {})
+    }
     maybeFreeDraft(selectedTableId)
     setCart([])
     setCustomer(null)
@@ -2388,8 +2444,8 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
             <div className="checkout-scene">
               <div className="checkout-scene-inner">
                 <CheckoutPanel
-                  key={`${chargeTotal}-${mostradorDiscountCents}-${mostradorAdjustCents}`}
-                  total={chargeTotal - mostradorDiscountCents + mostradorAdjustCents}
+                  key={`${chargeTotal}-${mostradorDiscountCents}-${mostradorAdjustCents}-${mostradorBenefit?.discountCents ?? 0}`}
+                  total={chargeTotal - mostradorDiscountCents + mostradorAdjustCents - (isMostradorView ? (mostradorBenefit?.discountCents ?? 0) : 0)}
                   busy={paying}
                   onConfirm={handlePay}
                   discount={{
@@ -2409,7 +2465,12 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
                       : Object.keys(mostradorLineAdjusts).length > 0 ? `por plato (${Object.keys(mostradorLineAdjusts).length})` : undefined,
                     onEdit: () => setPriceAdjustTarget({ scope: "mostrador" }),
                   } : undefined}
-                  sendToKitchen={{ value: sendToKitchen, onChange: setSendToKitchen }}
+                  networkBenefit={isMostradorView && cart.length > 0 ? {
+                    appliedCents: mostradorBenefit?.discountCents ?? 0,
+                    label: mostradorBenefit?.title,
+                    onApply: () => { void openMostradorBenefit() },
+                  } : undefined}
+                  sendToKitchen={{ value: mostradorBenefit ? mostradorBenefit.kitchen : sendToKitchen, onChange: mostradorBenefit ? () => showToast("Con el beneficio aplicado, la venta ya se cargó: no se puede cambiar el envío a cocina", "info") : setSendToKitchen }}
                   clubPhone={{ value: clubPhone, onChange: setClubPhone }}
                   invoice={{ config: fiscalConfig, value: invoiceChoice, onChange: setInvoiceChoice }}
                   splitLines={mostradorAdjustCents > 0 ? undefined : splitLines}
@@ -2753,6 +2814,26 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
             void runDiscount(async () => { await applyNetworkBenefit(tenantId, benefitOrder.id, code); setBenefitOpen(false) }, "Beneficio de la red aplicado")
           }}
           onCancel={() => setBenefitOpen(false)}
+        />
+      )}
+      {mostradorBenefitScan && tenantId && (
+        <NetworkBenefitDialog
+          tenantId={tenantId}
+          orderId={mostradorBenefitScan.orderId}
+          target="Mostrador, toda la venta"
+          busy={discountBusy}
+          onConfirm={(code) => {
+            const scan = mostradorBenefitScan
+            void runDiscount(async () => {
+              const before = chargeTotal
+              const updated = await applyNetworkBenefit(tenantId, scan.orderId, code)
+              const applied = { orderId: scan.orderId, kitchen: scan.kitchen, discountCents: Math.max(0, before - updated.total), title: "", signature: cartSignature }
+              mostradorBenefitRef.current = applied
+              setMostradorBenefit(applied)
+              setMostradorBenefitScan(null)
+            }, "Beneficio de la red aplicado")
+          }}
+          onCancel={() => setMostradorBenefitScan(null)}
         />
       )}
       {joinTargetId && selectedTable && (
