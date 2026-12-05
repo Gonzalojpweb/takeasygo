@@ -118,14 +118,14 @@ export function alertCopy(a: {
   if (a.transferLock?.locked) {
     return {
       title: `Transferencias desactivadas: tenés ${pesos(a.transferLock.overdueCents)} de comisiones vencidas`,
-      body: `Lo vencido supera el tope de ${pesos(a.transferLock.thresholdCents)}. Hasta que lo pagues, tus clientes no pueden pagarte por transferencia (ni delivery ni take away): podes pagar con MercadoPago. Apenas se acredita el pago, las transferencias se vuelven a habilitar solas. Recorda que tu buen historial de pago. Te permite habilitar los deliverys con RapiBoy y con transferencia como medios de Pago. Aguardamos tu pago.`,
+      body: `Lo vencido supera el tope de ${pesos(a.transferLock.thresholdCents)}. Hasta que lo pagues, tus clientes no pueden pagarte por transferencia (ni delivery ni take away): podes pagar con MercadoPago. Apenas se acredita el pago, las transferencias se vuelven a habilitar solas. Recordá que tu buen historial de pago te permite habilitar los servicios externos integrados a la plataforma (apps de delivery y otras) y la transferencia como medio de pago. Aguardamos tu pago.`,
     }
   }
   if (a.level === 'vencida') {
     const total = a.overdue.cents + a.pending.cents
     return {
       title: `Tenés comisiones vencidas: ${pesos(a.overdue.cents)}`,
-      body: `${a.overdue.weeks === 1 ? 'Una semana cerrada quedó' : `${a.overdue.weeks} semanas cerradas quedaron`} sin pagar.${a.pending.cents > 0 ? ` Con la semana pendiente, el total a pagar es ${pesos(total)}.` : ''} Revisá el detalle de cada pedido y pagá por MercadoPago en un minuto. Recorda que tu buen historial de pago. Te permite habilitar los deliverys con RapiBoy y con transferencia como medios de Pago. Aguardamos tu pago.`,
+      body: `${a.overdue.weeks === 1 ? 'Una semana cerrada quedó' : `${a.overdue.weeks} semanas cerradas quedaron`} sin pagar.${a.pending.cents > 0 ? ` Con la semana pendiente, el total a pagar es ${pesos(total)}.` : ''} Revisá el detalle de cada pedido y pagá por MercadoPago en un minuto. Recordá que tu buen historial de pago te permite habilitar los servicios externos integrados a la plataforma (apps de delivery y otras) y la transferencia como medio de pago. Aguardamos tu pago.`,
     }
   }
   if (a.level === 'pendiente') {
