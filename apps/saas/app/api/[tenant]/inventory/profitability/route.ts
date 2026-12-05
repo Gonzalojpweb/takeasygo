@@ -1,18 +1,39 @@
 import { NextResponse } from 'next/server'
 import mongoose from 'mongoose'
 import Location from '@/models/Location'
-import { inventoryRoute, InventoryError } from '@/lib/inventory/route'
-import { loadRecipesView } from '@/lib/inventory/read'
-import { buildProfitRows, compareLocations, summarize } from '@/lib/inventory/profitability'
+import { canRoleUse, inventoryRoute, InventoryError, type InventoryContext } from '@/lib/inventory/route'
+import { loadRecipesView, loadStock } from '@/lib/inventory/read'
+import { attachStock, buildProfitRows, compareLocations, summarize, type StockInfo } from '@/lib/inventory/profitability'
 
 /** Tope de sedes en la comparación (cada sede arma su vista de recetas). */
 const MAX_COMPARE_LOCATIONS = 15
 
 /**
+ * Stock por insumo en la sede: unidades en todos sus depósitos, y días de
+ * cobertura según lo que se consume del depósito de ventas.
+ */
+async function stockBySku(ctx: InventoryContext, locationId: string): Promise<Map<string, StockInfo>> {
+  const { rows, storages } = await loadStock(ctx, locationId)
+  const consumptionIds = new Set(storages.filter((s) => s.isDefaultConsumption).map((s) => String(s._id)))
+  const acc = new Map<string, { units: number; anchored: boolean; daily: number }>()
+  for (const r of rows) {
+    const cur = acc.get(r.skuId) ?? { units: 0, anchored: false, daily: 0 }
+    cur.units += Math.max(r.belief.mu, 0)
+    if (consumptionIds.has(r.storageLocationId)) cur.daily += r.belief.dailyUsage
+    cur.anchored = cur.anchored || r.belief.anchored
+    acc.set(r.skuId, cur)
+  }
+  return new Map(
+    [...acc].map(([id, s]) => [id, { units: s.units, anchored: s.anchored, coverageDays: s.anchored && s.daily > 0 ? Math.round((s.units / s.daily) * 10) / 10 : null }]),
+  )
+}
+
+/**
  * GET /api/[tenant]/inventory/profitability?locationId=  (recipes)
- * Rentabilidad por plato de una sede: precio, costo teórico (receta × costo
- * promedio del insumo en la sede), margen, food cost y ganancia aportada en
- * 30 días.
+ * Rentabilidad de una sede, plato por plato y producto por producto: precio,
+ * costo (receta × costo promedio del insumo, o costo de compra en reventa),
+ * margen, food cost / costo de reventa, ganancia aportada en 30 días y, en
+ * los productos de reventa, cuánto queda y para cuántos días alcanza.
  *
  * GET /api/[tenant]/inventory/profitability?compare=1  (recipes)
  * El mismo plato en las sedes del alcance del usuario (máx. 15), con la
@@ -52,6 +73,8 @@ export const GET = inventoryRoute('recipes', async (ctx) => {
   const locationId = sp.get('locationId')
   if (!locationId) throw InventoryError.validation('locationId requerido')
   const view = await loadRecipesView(ctx, locationId) // valida id y alcance
-  const rows = buildProfitRows(view.items)
+  const built = buildProfitRows(view.items)
+  // Cuánto queda de cada producto de reventa (si hay alguno y el rol puede ver stock).
+  const rows = built.some((r) => r.stockSkuId) && canRoleUse(ctx.user.role, 'read') ? attachStock(built, await stockBySku(ctx, locationId)) : built
   return NextResponse.json({ rows, summary: summarize(rows) })
 })

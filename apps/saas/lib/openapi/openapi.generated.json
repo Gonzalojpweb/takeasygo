@@ -5446,6 +5446,85 @@
     "x-pos-capability": "orders.pay"
    }
   },
+  "/api/{tenant}/pos/heartbeat": {
+   "post": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "post_api_tenant_pos_heartbeat",
+    "summary": "el POS avisa que está conectado (28/11/2026)",
+    "description": "POST /api/[tenant]/pos/heartbeat — el POS avisa que está conectado (28/11/2026)\nSeñal para la pausa automática sin conexión (lib/connectivity). Solo la\nsede del POS. Sin cuerpo; responde 204.\n\nFuente: `apps/saas/app/api/[tenant]/pos/heartbeat/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.read",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/{tenant}/pos/me": {
    "get": {
     "tags": [
@@ -7115,6 +7194,93 @@
     "x-pos-capability": "orders.write"
    }
   },
+  "/api/{tenant}/pos/orders/{id}/network-benefit": {
+   "post": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "post_api_tenant_pos_orders_id_network_benefit",
+    "summary": "beneficio de la red",
+    "description": "POST /api/[tenant]/pos/orders/[id]/network-benefit — beneficio de la red\n     { code, dryRun? } (multi-rubro, etapa 6)\nCanje desde la app del POS sobre una cuenta abierta: valida en línea el QR\ndinámico o el código manual (dryRun = solo ver el descuento), lo canjea\n(uso único) y aplica el descuento a la cuenta por el mismo camino que un\ndescuento normal (reporte, auditoría, cierre Z). Si el descuento no se\npuede aplicar, el canje se anula solo. Necesita internet (§6.1).\n\nFuente: `apps/saas/app/api/[tenant]/pos/orders/[id]/network-benefit/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     },
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/{tenant}/pos/orders/{id}/payments": {
    "post": {
     "tags": [
@@ -7123,6 +7289,255 @@
     "operationId": "post_api_tenant_pos_orders_id_payments",
     "summary": "registra el cobro de la orden",
     "description": "POST /api/[tenant]/pos/orders/[id]/payments — registra el cobro de la orden\nBody: { payments: [{ id, method, amount, reference? }] }   (centavos)\n\nOrden de operación: tenant → auth → sede (posRoute) → body → reglas.\nReglas (lib/pos-online/paymentPolicy.ts):\n  · la suma de las partes == total recalculado por el server\n  · write-once: una orden se cobra UNA vez. Reintento idéntico ⇒ 200 con\n    la orden; un cobro distinto sobre una orden ya cobrada ⇒ 409.\n  · orden cancelada ⇒ 409; Kripton ⇒ 400 (no integrado en el POS).\n\nAcá queda la verdad del cobro EN LA ORDEN (lo que leen reportes, comisiones\ny el panel de pedidos del SaaS) y, desde la Fase 1 de caja (2026-10), la\nventa entra en la MISMA operación a la caja abierta de la sede\n(lib/pos-online/cashRecorder.ts, `source: 'payment'`). Sin caja abierta, el\nPOS la deja en su cola de pendientes como antes. `reason` (opcional) es el\nconcepto que se ve en la caja: \"Pedido M5\".\n\nFuente: `apps/saas/app/api/[tenant]/pos/orders/[id]/payments/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     },
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/{tenant}/pos/orders/{id}/price-adjust": {
+   "post": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "post_api_tenant_pos_orders_id_price_adjust",
+    "summary": "cobrar MÁS que la carta (29/11/2026: pedidos de apps externas con otro precio).",
+    "description": "POST   /api/[tenant]/pos/orders/[id]/price-adjust — cobrar MÁS que la carta\n       (29/11/2026: pedidos de apps externas con otro precio).\n       { mode: 'unit', lineId, valueCents, reason, channel?, note? }\n           ⇒ precio nuevo por unidad de ese plato.\n       { mode: 'final', valueCents, reason, channel?, note? }\n           ⇒ importe final de toda la orden (la diferencia se reparte).\n       { lines: [{ lineId, valueCents, reason, channel?, note? }] }\n           ⇒ varios platos de una vez con un solo PIN (Mostrador al cobrar).\nDELETE /api/[tenant]/pos/orders/[id]/price-adjust?lineId= — vuelve al\n       precio de carta (ese plato, o toda la orden sin lineId).\nCajero ⇒ PIN de encargado (lib/pos-online/priceAdjustService).\n\nFuente: `apps/saas/app/api/[tenant]/pos/orders/[id]/price-adjust/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     },
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "delete_api_tenant_pos_orders_id_price_adjust",
+    "summary": "vuelve al precio de carta (ese plato, o toda la orden sin lineId).",
+    "description": "POST   /api/[tenant]/pos/orders/[id]/price-adjust — cobrar MÁS que la carta\n       (29/11/2026: pedidos de apps externas con otro precio).\n       { mode: 'unit', lineId, valueCents, reason, channel?, note? }\n           ⇒ precio nuevo por unidad de ese plato.\n       { mode: 'final', valueCents, reason, channel?, note? }\n           ⇒ importe final de toda la orden (la diferencia se reparte).\n       { lines: [{ lineId, valueCents, reason, channel?, note? }] }\n           ⇒ varios platos de una vez con un solo PIN (Mostrador al cobrar).\nDELETE /api/[tenant]/pos/orders/[id]/price-adjust?lineId= — vuelve al\n       precio de carta (ese plato, o toda la orden sin lineId).\nCajero ⇒ PIN de encargado (lib/pos-online/priceAdjustService).\n\nFuente: `apps/saas/app/api/[tenant]/pos/orders/[id]/price-adjust/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     },
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay"
+   }
+  },
+  "/api/{tenant}/pos/orders/{id}/refund": {
+   "post": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "post_api_tenant_pos_orders_id_refund",
+    "summary": "devolver PLATOS de una venta cobrada (29/11/2026). La anulación total sigue siendo /void.",
+    "description": "POST /api/[tenant]/pos/orders/[id]/refund — devolver PLATOS de una venta\ncobrada (29/11/2026). La anulación total sigue siendo /void.\nBody: { lines: [{ lineId, quantity }], reason, note?, method? }\n  · reason: los mismos motivos que la anulación (error de carga, el cliente\n    se fue, reclamo, otro). `method`: con qué medio se devuelve (si la venta\n    se cobró con uno solo, ese).\nReglas (las mismas que /void):\n  · solo ventas cobradas en el POS y no anuladas; con la caja abierta.\n  · cajero ⇒ PIN de encargado; encargado o admin ⇒ aprobación implícita.\n  · si la venta tiene un comprobante EN CURSO (factura pendiente en ARCA o\n    en la impresora fiscal) no se devuelve: primero se resuelve, para que la\n    nota de crédito quede asociada a un comprobante emitido.\nEfectos: baja las líneas (total neto), registra la DEVOLUCIÓN en la caja\n(el efectivo baja el arqueo; el resto queda en el Z por medio), devuelve\nlos insumos, recalcula referidos y emite la NOTA DE CRÉDITO PARCIAL si la\nventa estaba facturada (electrónica o impresora fiscal). Si ARCA no\nresponde, la NC queda en reintento: la devolución no se frena.\n\nFuente: `apps/saas/app/api/[tenant]/pos/orders/[id]/refund/route.ts`",
     "parameters": [
      {
       "name": "tenant",
@@ -7617,6 +8032,304 @@
      },
      {
       "name": "intentId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay"
+   }
+  },
+  "/api/{tenant}/pos/qr": {
+   "get": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "get_api_tenant_pos_qr",
+    "summary": "QR presencial de MercadoPago desde el POS (03/12/2026)",
+    "description": "/api/[tenant]/pos/qr — QR presencial de MercadoPago desde el POS (03/12/2026)\n  GET  → { enabled }: la sede tiene el QR de MercadoPago activado.\n  POST { orderId, amount } → crea el QR dinámico; devuelve { chargeId, qrData }.\n       El monto no puede superar el total de la orden. Si la cuenta tiene\n       un beneficio de la red y el comercio está conectado por OAuth, la\n       comisión de la red viaja en el split (marketplace_fee).\nEl estado se consulta en /pos/qr/[chargeId].\n\nFuente: `apps/saas/app/api/[tenant]/pos/qr/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay"
+   },
+   "post": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "post_api_tenant_pos_qr",
+    "summary": "QR presencial de MercadoPago desde el POS (03/12/2026)",
+    "description": "/api/[tenant]/pos/qr — QR presencial de MercadoPago desde el POS (03/12/2026)\n  GET  → { enabled }: la sede tiene el QR de MercadoPago activado.\n  POST { orderId, amount } → crea el QR dinámico; devuelve { chargeId, qrData }.\n       El monto no puede superar el total de la orden. Si la cuenta tiene\n       un beneficio de la red y el comercio está conectado por OAuth, la\n       comisión de la red viaja en el split (marketplace_fee).\nEl estado se consulta en /pos/qr/[chargeId].\n\nFuente: `apps/saas/app/api/[tenant]/pos/qr/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/{tenant}/pos/qr/{chargeId}": {
+   "get": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "get_api_tenant_pos_qr_chargeId",
+    "summary": "estado del cobro QR",
+    "description": "GET    /api/[tenant]/pos/qr/[chargeId] — estado del cobro QR\nDELETE /api/[tenant]/pos/qr/[chargeId] — cancelar el cobro QR\nAcotado a tenant + sede. `approved` sale de verificar la order en\nMercadoPago por el monto guardado acá (el POS no decide).\n\nFuente: `apps/saas/app/api/[tenant]/pos/qr/[chargeId]/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     },
+     {
+      "name": "chargeId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay"
+   },
+   "delete": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "delete_api_tenant_pos_qr_chargeId",
+    "summary": "cancelar el cobro QR",
+    "description": "GET    /api/[tenant]/pos/qr/[chargeId] — estado del cobro QR\nDELETE /api/[tenant]/pos/qr/[chargeId] — cancelar el cobro QR\nAcotado a tenant + sede. `approved` sale de verificar la order en\nMercadoPago por el monto guardado acá (el POS no decide).\n\nFuente: `apps/saas/app/api/[tenant]/pos/qr/[chargeId]/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     },
+     {
+      "name": "chargeId",
       "in": "path",
       "required": true,
       "schema": {
@@ -9214,6 +9927,168 @@
       }
      }
     }
+   }
+  },
+  "/api/{tenant}/pos/tables/{id}/price-adjust": {
+   "post": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "post_api_tenant_pos_tables_id_price_adjust",
+    "summary": "importe final MAYOR a la carta para toda la cuenta de la mesa (29/11/2026, apps externas).",
+    "description": "POST   /api/[tenant]/pos/tables/[id]/price-adjust — importe final MAYOR a la\n       carta para toda la cuenta de la mesa (29/11/2026, apps externas).\n       { mode: 'final', valueCents, reason, channel?, note? }\n       La diferencia se reparte entre las rondas sin cobrar por su importe y,\n       dentro de cada ronda, entre sus platos. Un solo PIN autoriza todo.\nDELETE /api/[tenant]/pos/tables/[id]/price-adjust — vuelve al precio de\n       carta en todas las rondas sin cobrar.\n\nFuente: `apps/saas/app/api/[tenant]/pos/tables/[id]/price-adjust/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     },
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "delete_api_tenant_pos_tables_id_price_adjust",
+    "summary": "vuelve al precio de carta en todas las rondas sin cobrar.",
+    "description": "POST   /api/[tenant]/pos/tables/[id]/price-adjust — importe final MAYOR a la\n       carta para toda la cuenta de la mesa (29/11/2026, apps externas).\n       { mode: 'final', valueCents, reason, channel?, note? }\n       La diferencia se reparte entre las rondas sin cobrar por su importe y,\n       dentro de cada ronda, entre sus platos. Un solo PIN autoriza todo.\nDELETE /api/[tenant]/pos/tables/[id]/price-adjust — vuelve al precio de\n       carta en todas las rondas sin cobrar.\n\nFuente: `apps/saas/app/api/[tenant]/pos/tables/[id]/price-adjust/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     },
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay"
    }
   },
   "/api/{tenant}/pos/tables/{id}/void": {

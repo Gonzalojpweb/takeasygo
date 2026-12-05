@@ -12,6 +12,8 @@ import InventoryV3 from '@/components/admin/inventory-v3/InventoryV3'
 //   1. Query param de URL: ?version=v3 / ?version=clasico (o ?v=3 / ?v=clasico)
 //   2. Cookie del usuario: inventory_version ('v3' | 'clasico')
 //   3. Feature flag del tenant en base de datos: ctx.v3 (FLAGS.INVENTORY_V3)
+//   4. Comercios que no son de gastronomía: siempre V3 (la clásica habla de
+//      platos y recetas, y no tiene márgenes ni productos de reventa).
 // ============================================================================
 
 export default async function InventarioPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -36,13 +38,14 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
       ? true
       : cookieVersion === 'clasico'
       ? false
-      : ctx.v3
+      : ctx.v3 || !ctx.gastronomic
 
   if (isV3) {
     return (
       <InventoryV3
         tenantSlug={ctx.tenantSlug}
         capabilities={ctx.capabilities}
+        gastronomic={ctx.gastronomic}
         locations={ctx.locations}
         initialView={pick('vista')}
         initialLocationId={pick('sede')}

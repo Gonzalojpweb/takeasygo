@@ -21,6 +21,7 @@ import LocationSettingsPanel from './LocationSettingsPanel'
 import ModifierPanel from './ModifierPanel'
 import PreparationPanel from './PreparationPanel'
 import ProductionPanel from './ProductionPanel'
+import ResalePanel from './ResalePanel'
 
 export type PanelRequest =
   | { type: 'receive'; skuId?: string }
@@ -35,6 +36,7 @@ export type PanelRequest =
   | { type: 'modifier'; optionName: string }
   | { type: 'preparation'; recipeId?: string | null }
   | { type: 'production'; recipeId?: string | null }
+  | { type: 'resale'; menuItemIds?: string[] }
 
 export interface PanelProps {
   ctx: V3Context
@@ -54,6 +56,8 @@ function keyOf(r: PanelRequest): string {
       return `sku-settings:${r.skuId}`
     case 'location-settings':
       return 'location-settings'
+    case 'resale':
+      return `resale:${(r.menuItemIds ?? []).join(',')}`
     case 'modifier':
       return `modifier:${r.optionName}`
     case 'preparation':
@@ -100,6 +104,8 @@ export default function PanelHost({
       return <PreparationPanel key={k} {...common} recipeId={request.recipeId ?? null} />
     case 'production':
       return <ProductionPanel key={k} {...common} recipeId={request.recipeId ?? null} />
+    case 'resale':
+      return <ResalePanel key={k} {...common} menuItemIds={request.menuItemIds ?? null} />
   }
 }
 

@@ -45,6 +45,8 @@ export interface CoverageSummary {
   needsCounts: number
   variantsPending: number
   noRecipe: number
+  resale?: number
+  dishes?: number
 }
 
 export interface OverviewData {
@@ -91,7 +93,12 @@ export interface RecipeView {
   missingCost: number
   priceCents: number
   foodCostPct: number | null
+  /** Receta «1 unidad de un producto de reventa»: el insumo de mercadería. */
+  stockSkuId?: string | null
 }
+
+/** dish = plato con receta · resale = se vende tal cual (1 unidad de mercadería). */
+export type ItemKind = 'dish' | 'resale'
 
 export interface DishView {
   menuItemId: string
@@ -100,6 +107,9 @@ export interface DishView {
   priceCents: number
   imageUrl?: string | null
   modifiers: string[]
+  kind: ItemKind
+  /** menu = ítem de la carta · catalog = producto del catálogo comercial (descuenta solo). */
+  source: 'menu' | 'catalog'
   soldLast30d: number
   coverage: DishCoverage
   base: RecipeView | null

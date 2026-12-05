@@ -18,6 +18,7 @@ interface Variant {
   name?: string
   options?: Option[]
   listPrice: number
+  costCents?: number | null
   offers?: Offer[]
   isActive?: boolean
 }
@@ -49,6 +50,8 @@ interface VariantForm {
   name: string
   optionsText: string
   price: string
+  /** Costo de compra por unidad ($), opcional. */
+  cost: string
   perLocation: boolean
   offers: Record<string, { price: string; available: boolean }>
   isActive: boolean
@@ -100,7 +103,7 @@ function pairsToText(list: Option[] | undefined): string {
 }
 
 function emptyVariant(): VariantForm {
-  return { code: '', barcode: '', name: '', optionsText: '', price: '', perLocation: false, offers: {}, isActive: true }
+  return { code: '', barcode: '', name: '', optionsText: '', price: '', cost: '', perLocation: false, offers: {}, isActive: true }
 }
 
 function emptyForm(): ProductForm {
@@ -126,11 +129,41 @@ function formFromProduct(p: Product): ProductForm {
       name: v.name ?? '',
       optionsText: pairsToText(v.options),
       price: centsToInput(v.listPrice),
+      cost: centsToInput(v.costCents ?? null),
       perLocation: (v.offers ?? []).length > 0,
       offers: Object.fromEntries((v.offers ?? []).map(o => [o.locationId, { price: centsToInput(o.price), available: o.available !== false }])),
       isActive: v.isActive !== false,
     })),
   }
+}
+
+/** Margen de una variante a precio de lista (null si falta costo o precio). */
+function marginPct(priceCents: number, costCents: number | null | undefined): number | null {
+  if (!costCents || costCents <= 0 || priceCents <= 0) return null
+  return Math.round(((priceCents - costCents) / priceCents) * 1000) / 10
+}
+
+/** Margen del producto en la lista: el de la variante, o el rango entre variantes. */
+function marginLabel(p: Product): string {
+  if (p.kind === 'service') return '—'
+  const list = p.variants.map(v => marginPct(v.listPrice, v.costCents)).filter((m): m is number => m !== null)
+  if (list.length === 0) return 'Sin costo'
+  const lo = Math.min(...list)
+  const hi = Math.max(...list)
+  const f = (n: number) => `${n.toLocaleString('es-AR', { maximumFractionDigits: 1 })} %`
+  return lo === hi ? f(lo) : `${f(lo)} – ${f(hi)}`
+}
+
+/** Texto en vivo bajo el costo: ganancia por unidad y margen. */
+function formMarginHint(price: string, cost: string): string {
+  const p = toCents(price)
+  const c = cost.trim() ? toCents(cost) : null
+  if (c == null) return 'Con el costo, Inventario te muestra el margen de cada venta desde el primer día. Al registrar mercadería se actualiza solo.'
+  if (p == null || p <= 0) return 'Cargá el precio para ver el margen.'
+  const m = marginPct(p, c)
+  if (m === null) return ''
+  if (c >= p) return `Atención: el costo es igual o mayor al precio (perdés $${pesos(c - p)} por unidad).`
+  return `Ganás $${pesos(p - c)} por unidad · margen ${m.toLocaleString('es-AR', { maximumFractionDigits: 1 })} %`
 }
 
 export default function CatalogManager({ tenantSlug, locations, initialProducts }: Props) {
@@ -155,6 +188,8 @@ export default function CatalogManager({ tenantSlug, locations, initialProducts 
     const variants = f.variants.map(v => {
       const listPrice = toCents(v.price)
       if (listPrice == null) throw new Error(`Precio inválido en la variante ${v.code || '(sin código)'}`)
+      const costCents = v.cost.trim() ? toCents(v.cost) : null
+      if (v.cost.trim() && costCents == null) throw new Error(`Costo inválido en la variante ${v.code || '(sin código)'}`)
       const offers = v.perLocation
         ? locations
           .map(l => {
@@ -171,6 +206,7 @@ export default function CatalogManager({ tenantSlug, locations, initialProducts 
         name: v.name,
         options: parsePairs(v.optionsText),
         listPrice,
+        costCents: f.kind === 'service' ? null : costCents,
         offers,
         isActive: v.isActive,
       }
@@ -261,6 +297,7 @@ export default function CatalogManager({ tenantSlug, locations, initialProducts 
                 <th className="px-3 py-2">Categoría</th>
                 <th className="px-3 py-2">Variantes</th>
                 <th className="px-3 py-2">Precio</th>
+                <th className="px-3 py-2">Margen</th>
                 <th className="px-3 py-2" />
               </tr>
             </thead>
@@ -278,6 +315,7 @@ export default function CatalogManager({ tenantSlug, locations, initialProducts 
                     <td className="px-3 py-2">{p.category || '—'}</td>
                     <td className="px-3 py-2">{p.variants.length}</td>
                     <td className="px-3 py-2 whitespace-nowrap">${pesos(min)}{max !== min ? ` – $${pesos(max)}` : ''}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{marginLabel(p)}</td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       {p.status === 'archived' ? (
                         <button type="button" onClick={() => restore(p)} className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs"><RotateCcw size={13} /> Reactivar</button>
@@ -367,6 +405,15 @@ export default function CatalogManager({ tenantSlug, locations, initialProducts 
                       <label className={label}>Precio de lista ($)</label>
                       <input className={field} value={v.price} onChange={e => setVariant(i, { price: e.target.value })} inputMode="decimal" />
                     </div>
+                    {form.kind === 'product' && (
+                      <div className="sm:col-span-4 grid grid-cols-1 gap-2 sm:grid-cols-4">
+                        <div>
+                          <label className={label}>Costo de compra ($, opcional)</label>
+                          <input className={field} value={v.cost} onChange={e => setVariant(i, { cost: e.target.value })} inputMode="decimal" placeholder="Lo que te cuesta cada unidad" />
+                        </div>
+                        <p className="self-end pb-2 text-xs text-muted-foreground sm:col-span-3">{formMarginHint(v.price, v.cost)}</p>
+                      </div>
+                    )}
                     <div className="sm:col-span-4">
                       <label className={label}>Atributos (separados por punto y coma)</label>
                       <input className={field} value={v.optionsText} onChange={e => setVariant(i, { optionsText: e.target.value })} placeholder="Color: Negro; Modelo: iPhone 15" />

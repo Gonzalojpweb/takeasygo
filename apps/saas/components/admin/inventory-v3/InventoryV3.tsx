@@ -63,6 +63,8 @@ export interface V3Context {
   allStorages: StorageOption[]
   /** Sedes del alcance (nombres para transferencias). */
   locations: LocationOption[]
+  /** Rubro gastronómico (platos, recetas, food cost) o de reventa (productos, stock, margen). */
+  gastronomic: boolean
   /** El catálogo (insumos y depósitos) ya llegó al menos una vez. */
   catalogReady: boolean
   /** Cambia cuando algo se registró: las vistas recargan. */
@@ -78,17 +80,20 @@ export interface V3Context {
 export default function InventoryV3({
   tenantSlug,
   capabilities,
+  gastronomic = true,
   locations: initialLocations,
   initialView,
   initialLocationId,
 }: {
   tenantSlug: string
   capabilities: Capabilities
+  gastronomic?: boolean
   locations: LocationOption[]
   initialView: string | null
   initialLocationId: string | null
 }) {
-  const allowed = VIEWS.filter((v) => !v.needs || capabilities[v.needs])
+  // En reventa no hay «recetas»: esa pestaña es la de costos, márgenes y stock por producto.
+  const allowed = VIEWS.filter((v) => !v.needs || capabilities[v.needs]).map((v) => (v.id === 'recetas' && !gastronomic ? { ...v, label: 'Costos y márgenes' } : v))
   const [locations, setLocations] = useState(initialLocations)
   const [locationId, setLocationId] = useState(
     () =>
@@ -143,6 +148,7 @@ export default function InventoryV3({
             storages: (catalog.data?.storages ?? []).filter((s) => s.locationId === location.id && s.isActive),
             allStorages: (catalog.data?.storages ?? []).filter((s) => s.isActive),
             locations,
+            gastronomic,
             catalogReady: catalog.data !== null,
             version,
             open: setPanel,
@@ -152,7 +158,7 @@ export default function InventoryV3({
             refreshStatus,
           }
         : null,
-    [location, locations, tenantSlug, capabilities, catalog.data, catalog.reload, version, refreshStatus, openHelp],
+    [location, locations, gastronomic, tenantSlug, capabilities, catalog.data, catalog.reload, version, refreshStatus, openHelp],
   )
 
   if (!ctx || !location) {

@@ -17,6 +17,7 @@ import { getSessionUser } from '@/lib/apiAuth'
 import { canAccess, type Plan } from '@/lib/plans'
 import { FLAGS, isFlagEnabled, type TenantFlags } from '@/lib/feature-flags'
 import { canRoleUse } from './route'
+import { getVertical } from '@/lib/verticals'
 import { setupStatusByLocation, type InventorySetupStatus } from './catalog'
 
 export interface InventoryCapabilities {
@@ -42,6 +43,8 @@ export type InventoryPageContext =
       tenantSlug: string
       plan: Plan
       v3: boolean
+      /** Rubro gastronómico (platos y recetas) o de reventa (productos y stock). */
+      gastronomic: boolean
       capabilities: InventoryCapabilities
       locations: InventoryPageLocation[]
     }
@@ -51,8 +54,8 @@ export async function loadInventoryPageContext(): Promise<InventoryPageContext> 
   if (!tenantSlug) return { kind: 'not_found' }
   await connectDB()
   const tenant = await Tenant.findOne({ slug: tenantSlug, isActive: true })
-    .select('_id plan flags')
-    .lean<{ _id: mongoose.Types.ObjectId; plan?: Plan; flags?: TenantFlags }>()
+    .select('_id plan flags vertical')
+    .lean<{ _id: mongoose.Types.ObjectId; plan?: Plan; flags?: TenantFlags; vertical?: string }>()
   if (!tenant) return { kind: 'not_found' }
 
   const plan: Plan = tenant.plan ?? 'try'
@@ -73,6 +76,7 @@ export async function loadInventoryPageContext(): Promise<InventoryPageContext> 
     tenantSlug,
     plan,
     v3: isFlagEnabled(tenant, FLAGS.INVENTORY_V3),
+    gastronomic: getVertical(tenant.vertical).gastronomic,
     capabilities: {
       read: canRoleUse(role, 'read'),
       capture: canRoleUse(role, 'capture'),

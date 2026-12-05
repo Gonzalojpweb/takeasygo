@@ -9,7 +9,7 @@
 // ============================================================================
 
 import { useState } from 'react'
-import { ChefHat, ChevronRight, CookingPot, Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { ChefHat, ChevronRight, CookingPot, PackageCheck, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import ProfitabilityView from './ProfitabilityView'
 import { invApi } from '../data/api'
 import { useResource } from '../data/useResource'
@@ -17,6 +17,7 @@ import type { DishCoverage, DishView, RecipesData } from '../data/types'
 import { EmptyBlock, ErrorBlock, LoadingBlock, Notice, Spinner, StatusTag, FilterChip, btnSecondary, inputClass } from '../ui'
 import { DishThumb, ProgressBar } from '../visual'
 import { cn } from '@/lib/utils'
+import { resaleCandidates } from '@/lib/inventory/ui/resale'
 import type { V3Context } from '../InventoryV3'
 
 type Filter = 'all' | 'pending' | 'ready'
@@ -36,6 +37,14 @@ const COVERAGE: Record<DishCoverage, { label: string; pill: string; action: stri
   no_recipe: { label: 'Sin receta', pill: 'bg-orange-50 text-orange-800 border-orange-600/30 dark:bg-orange-950/40 dark:text-orange-200', action: 'Cargar receta' },
 }
 
+/** Mismos estados, dichos para un producto que se vende tal cual. */
+const RESALE_COVERAGE: Record<DishCoverage, { label: string; action: string }> = {
+  controlled: { label: 'Stock controlado', action: 'Ver' },
+  needs_counts: { label: 'Descuenta · falta conteo inicial', action: 'Ver' },
+  variants_pending: { label: 'Variantes sin vincular', action: 'Completar' },
+  no_recipe: { label: 'Sin stock vinculado', action: 'Vincular' },
+}
+
 const isPending = (d: DishView) => d.coverage === 'no_recipe' || d.coverage === 'variants_pending'
 
 export default function RecipesView({ ctx }: { ctx: V3Context }) {
@@ -43,7 +52,8 @@ export default function RecipesView({ ctx }: { ctx: V3Context }) {
   const [filter, setFilter] = useState<Filter>('all')
   const [removing, setRemoving] = useState<string | null>(null)
   const [removeError, setRemoveError] = useState<string | null>(null)
-  const [section, setSection] = useState<Section>('dishes')
+  // En reventa lo primero que importa es el margen y lo que queda de cada producto.
+  const [section, setSection] = useState<Section>(ctx.gastronomic ? 'dishes' : 'profit')
   const rules = useResource(section === 'modifiers' ? `${ctx.tenantSlug}|modifier-rules|${ctx.version}` : null, (signal) =>
     invApi<{ rules: ModifierRule[] }>(ctx.tenantSlug, 'modifier-rules', { signal }),
   )
@@ -74,20 +84,45 @@ export default function RecipesView({ ctx }: { ctx: V3Context }) {
   }
 
   const options = [...new Set(r.items.flatMap((d) => d.modifiers))].sort((a, b) => a.localeCompare(b, 'es'))
+  const unlinked = resaleCandidates(r.items)
+  const itemsWord = ctx.gastronomic ? 'Platos' : 'Productos'
 
   const sectionPicker = (
     <div role="group" aria-label="Qué querés ver" className="flex flex-wrap gap-2">
-      <FilterChip active={section === 'dishes'} onClick={() => setSection('dishes')}>Platos ({r.items.length})</FilterChip>
+      <FilterChip active={section === 'dishes'} onClick={() => setSection('dishes')}>{itemsWord} ({r.items.length})</FilterChip>
       <FilterChip active={section === 'profit'} onClick={() => setSection('profit')}>Rentabilidad</FilterChip>
-      <FilterChip active={section === 'modifiers'} onClick={() => setSection('modifiers')}>Opciones del menú ({options.length})</FilterChip>
-      <FilterChip active={section === 'preparations'} onClick={() => setSection('preparations')}>Preparaciones ({r.preparations.length})</FilterChip>
+      {(ctx.gastronomic || options.length > 0) && (
+        <FilterChip active={section === 'modifiers'} onClick={() => setSection('modifiers')}>Opciones del menú ({options.length})</FilterChip>
+      )}
+      {(ctx.gastronomic || r.preparations.length > 0) && (
+        <FilterChip active={section === 'preparations'} onClick={() => setSection('preparations')}>Preparaciones ({r.preparations.length})</FilterChip>
+      )}
     </div>
   )
+
+  const resaleBanner =
+    unlinked.length > 0 && ctx.caps.recipes ? (
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-primary/30 bg-primary/5 p-4">
+        <PackageCheck size={22} aria-hidden className="shrink-0 text-primary" />
+        <p className="min-w-0 flex-1 text-sm">
+          <strong>
+            {unlinked.length} {unlinked.length === 1 ? 'ítem' : 'ítems'} sin vincular.
+          </strong>{' '}
+          {ctx.gastronomic
+            ? 'Lo que se vende tal cual (bebidas, golosinas, cigarrillos) no lleva receta: vinculalo en un paso y descuenta 1 unidad por venta.'
+            : 'Vinculá tus productos en un paso: cada venta descuenta 1 unidad, con su costo y su margen.'}
+        </p>
+        <button type="button" className={btnSecondary} onClick={() => ctx.open({ type: 'resale' })}>
+          Vincular productos de reventa
+        </button>
+      </div>
+    ) : null
 
   if (section === 'profit') {
     return (
       <div className="space-y-5">
         {sectionPicker}
+        {resaleBanner}
         <ProfitabilityView ctx={ctx} />
       </div>
     )
@@ -182,15 +217,23 @@ export default function RecipesView({ ctx }: { ctx: V3Context }) {
     <div className="space-y-5">
       {sectionPicker}
       {data.status === 'error' && <Notice tone="error">No se pudo actualizar: {data.error.message}</Notice>}
+      {resaleBanner}
       <div className="rounded-2xl border-2 border-border bg-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-sm font-bold text-muted-foreground">Configurar recetas</p>
+            <p className="text-sm font-bold text-muted-foreground">{ctx.gastronomic ? 'Configurar recetas' : 'Control de stock por producto'}</p>
             <p className="mt-1 text-2xl font-black">
-              {ready} de {r.coverage.total} platos descuentan insumos
+              {ready} de {r.coverage.total} {ctx.gastronomic ? 'platos descuentan insumos' : 'productos descuentan stock'}
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              {pendingCount === 0 ? 'Todo el menú está configurado.' : `Vinculá tus platos con sus ingredientes para activar el control automático. ${pendingCount} pendientes.`}
+              {pendingCount === 0
+                ? ctx.gastronomic
+                  ? 'Todo el menú está configurado.'
+                  : 'Todos los productos descuentan stock.'
+                : ctx.gastronomic
+                  ? `Vinculá tus platos con sus ingredientes para activar el control automático. ${pendingCount} pendientes.`
+                  : `Vinculá cada producto con su stock para saber cuánto queda y cuánto deja. ${pendingCount} pendientes.`}
+              {(r.coverage.resale ?? 0) > 0 && ctx.gastronomic && ` · ${r.coverage.resale} de reventa (se venden tal cual).`}
             </p>
           </div>
           <button type="button" className="min-h-11 text-sm font-bold text-primary underline-offset-2 hover:underline" onClick={() => ctx.help('recetas')}>
@@ -209,40 +252,49 @@ export default function RecipesView({ ctx }: { ctx: V3Context }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="relative flex-1">
           <label htmlFor="dish-search" className="sr-only">
-            Buscar plato
+            {ctx.gastronomic ? 'Buscar plato' : 'Buscar producto'}
           </label>
           <Search size={18} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input id="dish-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar plato o categoría…" className={`${inputClass} pl-10`} />
+          <input id="dish-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={ctx.gastronomic ? 'Buscar plato o categoría…' : 'Buscar producto o categoría…'} className={`${inputClass} pl-10`} />
         </div>
-        <div role="group" aria-label="Filtrar platos" className="flex flex-wrap gap-2">
+        <div role="group" aria-label="Filtrar" className="flex flex-wrap gap-2">
           <FilterChip active={filter === 'all'} onClick={() => setFilter('all')}>Todos ({r.items.length})</FilterChip>
-          <FilterChip active={filter === 'ready'} onClick={() => setFilter('ready')}>Con receta ({r.items.length - pendingCount})</FilterChip>
+          <FilterChip active={filter === 'ready'} onClick={() => setFilter('ready')}>{ctx.gastronomic ? 'Con receta' : 'Con stock'} ({r.items.length - pendingCount})</FilterChip>
           <FilterChip active={filter === 'pending'} onClick={() => setFilter('pending')}>Pendientes ({pendingCount})</FilterChip>
         </div>
       </div>
 
       {r.items.length === 0 ? (
-        <EmptyBlock icon={<ChefHat size={32} />} title="Esta sede no tiene menú cargado">
-          Las recetas se arman sobre los platos del menú. Cargá el menú y volvé acá.
+        <EmptyBlock icon={<ChefHat size={32} />} title={ctx.gastronomic ? 'Esta sede no tiene menú cargado' : 'Esta sede no tiene productos cargados'}>
+          {ctx.gastronomic ? 'Las recetas se arman sobre los platos del menú. Cargá el menú y volvé acá.' : 'Cargá tus productos en Catálogo y volvé acá: cada uno descuenta su stock solo.'}
         </EmptyBlock>
       ) : visible.length === 0 ? (
         <EmptyBlock icon={<ChefHat size={28} />} title={filter === 'pending' && !q ? '¡No quedan platos pendientes!' : 'Nada coincide con la búsqueda'} />
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-2xl border-2 border-border bg-card" aria-label="Platos del menú">
+        <ul className="divide-y divide-border overflow-hidden rounded-2xl border-2 border-border bg-card" aria-label={ctx.gastronomic ? 'Platos del menú' : 'Productos'}>
           {visible.map((d) => {
-            const c = COVERAGE[d.coverage]
+            const c = d.kind === 'resale' || (!ctx.gastronomic && d.coverage === 'no_recipe') ? { ...COVERAGE[d.coverage], ...RESALE_COVERAGE[d.coverage] } : COVERAGE[d.coverage]
+            // Un ítem de la carta sin vincular, en un comercio de reventa, va directo a «vincular».
+            const openResale = d.source === 'menu' && d.coverage === 'no_recipe' && !ctx.gastronomic
             const confirmed = d.variantStates.filter((v) => v.status === 'own' || v.status === 'base_confirmed').length
             const firstPending = d.base ? d.variantStates.find((v) => v.status === 'variant_unconfirmed' || v.status === 'no_recipe')?.name ?? null : null
             return (
               <li key={d.menuItemId}>
                 <button
                   type="button"
-                  onClick={() => ctx.open({ type: 'recipe', menuItemId: d.menuItemId, variantName: firstPending })}
+                  onClick={() => (openResale ? ctx.open({ type: 'resale', menuItemIds: [d.menuItemId] }) : ctx.open({ type: 'recipe', menuItemId: d.menuItemId, variantName: firstPending }))}
                   className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-primary/40"
                 >
                   <DishThumb imageUrl={d.imageUrl} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-bold">{d.name}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate font-bold">{d.name}</span>
+                      {d.source === 'catalog' ? (
+                        <StatusTag tone="info">Catálogo</StatusTag>
+                      ) : d.kind === 'resale' && ctx.gastronomic ? (
+                        <StatusTag tone="neutral">Reventa</StatusTag>
+                      ) : null}
+                    </span>
                     <span className="block text-sm text-muted-foreground">
                       {d.categoryName}
                       {d.soldLast30d > 0 && ` · ${d.soldLast30d} vendidos en 30 días`}

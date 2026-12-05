@@ -38,6 +38,11 @@ export interface ICatalogVariant {
   options: ICatalogOption[]
   /** Precio de lista en centavos. @storedAs cents */
   listPrice: number
+  /**
+   * Costo de compra por unidad en centavos (referencia para el margen hasta
+   * que una recepción de mercadería registre el costo real). @storedAs cents
+   */
+  costCents?: number | null
   offers: ICatalogOffer[]
   isActive: boolean
 }
@@ -79,6 +84,7 @@ const VariantSchema = new Schema<ICatalogVariant>({
   name: { type: String, default: '', trim: true, maxlength: 120 },
   options: { type: [OptionSchema], default: [] },
   listPrice: { type: Number, required: true, min: 0 },
+  costCents: { type: Number, default: null, min: 0 },
   offers: { type: [OfferSchema], default: [] },
   isActive: { type: Boolean, default: true },
 }, { _id: true })

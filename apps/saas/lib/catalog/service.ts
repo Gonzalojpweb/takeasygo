@@ -46,6 +46,7 @@ function toDoc(input: CatalogProductInput, previous: { variants?: Array<{ _id: u
         name: v.name,
         options: v.options,
         listPrice: v.listPrice,
+        costCents: v.costCents ?? null,
         offers: v.offers.map(o => ({ locationId: new mongoose.Types.ObjectId(o.locationId), price: o.price ?? null, available: o.available !== false })),
         isActive: v.isActive,
       }
@@ -119,7 +120,7 @@ export async function syncCatalogToLocations(tenantId: mongoose.Types.ObjectId, 
  */
 export async function ensureMerchandiseSkus(
   tenantId: mongoose.Types.ObjectId,
-  product: { _id: unknown; kind?: string; name: string; variants: Array<{ _id: unknown; code: string; name?: string; options?: Array<{ name: string; value: string }> }> },
+  product: { _id: unknown; kind?: string; name: string; variants: Array<{ _id: unknown; code: string; name?: string; options?: Array<{ name: string; value: string }>; costCents?: number | null }> },
 ): Promise<number> {
   if (product.kind === 'service') return 0
   let touched = 0
@@ -128,8 +129,15 @@ export async function ensureMerchandiseSkus(
     const label = variantLabel(v as never)
     const name = `${product.name}${label && label !== v.code ? ` · ${label}` : ''} (${v.code})`.slice(0, 120)
     const nameKey = normalizeName(name)
-    const existing = await InventorySKU.findOne({ tenantId, catalogVariantId: variantId }).select('_id name').lean<{ _id: mongoose.Types.ObjectId; name: string }>()
+    // Costo de compra cargado en el catálogo: queda como precio de referencia del
+    // insumo (el costo promedio real lo fijan las recepciones de mercadería).
+    const cost = typeof v.costCents === 'number' && v.costCents > 0 ? v.costCents : null
+    const existing = await InventorySKU.findOne({ tenantId, catalogVariantId: variantId }).select('_id name lastUnitCostCents').lean<{ _id: mongoose.Types.ObjectId; name: string; lastUnitCostCents?: number }>()
     if (existing) {
+      if (cost !== null && existing.lastUnitCostCents !== cost) {
+        await InventorySKU.updateOne({ _id: existing._id, tenantId }, { $set: { lastUnitCostCents: cost } })
+        touched++
+      }
       if (existing.name !== name) {
         const clash = await InventorySKU.exists({ tenantId, nameKey, _id: { $ne: existing._id } })
         if (!clash) {
@@ -150,6 +158,7 @@ export async function ensureMerchandiseSkus(
         businessImpact: 'medium',
         catalogVariantId: variantId,
         catalogProductId: String(product._id),
+        lastUnitCostCents: cost ?? 0,
       })
       touched++
     } catch (err) {

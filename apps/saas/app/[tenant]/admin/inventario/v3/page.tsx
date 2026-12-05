@@ -27,6 +27,7 @@ export default async function InventarioV3Page({
     <InventoryV3
       tenantSlug={ctx.tenantSlug}
       capabilities={ctx.capabilities}
+      gastronomic={ctx.gastronomic}
       locations={ctx.locations}
       initialView={pick('vista')}
       initialLocationId={pick('sede')}

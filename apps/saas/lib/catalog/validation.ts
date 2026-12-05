@@ -27,6 +27,8 @@ const variant = z.object({
   name: z.string().trim().max(120).optional().default(''),
   options: z.array(option).max(10).optional().default([]),
   listPrice: cents,
+  /** Costo de compra por unidad (opcional). */
+  costCents: cents.nullable().optional().default(null),
   offers: z.array(offer).max(100).optional().default([]),
   isActive: z.boolean().optional().default(true),
 })

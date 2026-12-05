@@ -13,7 +13,8 @@
 // ============================================================================
 
 import { useMemo, useState } from 'react'
-import { ArrowRight, CopyPlus, Sparkles } from 'lucide-react'
+import { ArrowRight, CopyPlus, PackageCheck, Sparkles } from 'lucide-react'
+import Link from 'next/link'
 import { invApi } from '../data/api'
 import { useResource } from '../data/useResource'
 import type { DishSuggestion, DishView, RecipesData, SkuOption, StockData } from '../data/types'
@@ -77,6 +78,7 @@ export default function RecipePanel({ ctx, onClose, onSwitch, onChanged, menuIte
       </Panel>
     )
   }
+  if (dish.source === 'catalog') return <CatalogProductInfo ctx={ctx} dish={dish} onClose={onClose} onSwitch={onSwitch} />
   return (
     <Editor
       key={`${dish.menuItemId}|${variantName ?? ''}`}
@@ -457,6 +459,11 @@ function Editor({
                     <CopyPlus size={16} aria-hidden /> Partir de la base
                   </button>
                 )}
+                {target === null && !dish.base && draft.rows.length === 0 && (
+                  <button type="button" className={btnSecondary} onClick={() => onSwitch({ type: 'resale', menuItemIds: [dish.menuItemId] })}>
+                    <PackageCheck size={16} aria-hidden /> Se vende tal cual
+                  </button>
+                )}
                 {target === null && !dish.base && dishSuggestions.length > 0 && draft.rows.length === 0 && (
                   <button type="button" className={btnSecondary} onClick={applySuggestions} disabled={busy}>
                     {busy ? <Spinner label="Agregando sugerencias" /> : <Sparkles size={16} aria-hidden />} Sugerir insumos ({dishSuggestions.length})
@@ -510,5 +517,74 @@ function VariantChoice({ label, status, selected, onSelect }: { label: string; s
       <span className="font-bold">{label}</span>
       <StatusTag tone={s.tone}>{s.label}</StatusTag>
     </button>
+  )
+}
+
+/**
+ * Producto del catálogo comercial: no lleva receta. Cada venta descuenta 1
+ * unidad del stock de su variante; el costo es el de compra (promedio de las
+ * recepciones, o el cargado en el catálogo). Se edita en Catálogo.
+ */
+function CatalogProductInfo({ ctx, dish, onClose, onSwitch }: Pick<PanelProps, 'ctx' | 'onClose' | 'onSwitch'> & { dish: DishView }) {
+  const rows = dish.variantStates.length > 0
+    ? dish.variantStates.map((v) => ({ label: v.name, priceCents: v.priceCents, recipe: v.recipe, sold: v.soldLast30d }))
+    : [{ label: 'Producto', priceCents: dish.priceCents, recipe: dish.base, sold: dish.soldLast30d }]
+  return (
+    <Panel
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={dish.name}
+      description={`Producto del catálogo · ${dish.categoryName}${dish.soldLast30d ? ` · ${dish.soldLast30d} vendidos en 30 días` : ''}`}
+      wide
+      footer={
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/${ctx.tenantSlug}/admin/catalogo`} className={btnSecondary}>Editar en Catálogo</Link>
+          <button type="button" className={btnGhost} onClick={onClose}>Cerrar</button>
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        <div className="flex items-center gap-4 rounded-2xl border-2 border-border p-3">
+          <DishThumb imageUrl={dish.imageUrl} size="lg" />
+          <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+            Se vende tal cual: cada venta descuenta <strong className="text-foreground">1 unidad</strong> de su stock. No necesita receta.
+          </p>
+        </div>
+        <ul className="divide-y divide-border overflow-hidden rounded-2xl border-2 border-border" aria-label="Variantes">
+          {rows.map((r) => {
+            const cost = r.recipe?.costCents ?? 0
+            const margin = cost > 0 && r.priceCents > 0 ? Math.round(((r.priceCents - cost) / r.priceCents) * 1000) / 10 : null
+            const skuId = r.recipe?.stockSkuId ?? null
+            return (
+              <li key={r.label} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block font-bold">{r.label}</span>
+                  <span className="block text-sm text-muted-foreground">
+                    Precio {pesos(r.priceCents)} · {cost > 0 ? `costo ${pesos(cost)}` : 'sin costo cargado'}
+                    {margin !== null && ` · margen ${margin.toLocaleString('es-AR', { maximumFractionDigits: 1 })} %`}
+                    {r.sold > 0 && ` · ${r.sold} vendidos en 30 días`}
+                  </span>
+                </span>
+                {skuId ? (
+                  ctx.caps.read && (
+                    <button type="button" className={btnSecondary} onClick={() => onSwitch({ type: 'product', skuId })}>
+                      Ver stock
+                    </button>
+                  )
+                ) : (
+                  <StatusTag tone="warning">Sin stock vinculado</StatusTag>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+        {rows.some((r) => !r.recipe) && (
+          <Notice tone="info">Una variante no tiene stock vinculado. Volvé a guardar el producto en Catálogo y se crea solo.</Notice>
+        )}
+        {rows.some((r) => r.recipe && !(r.recipe.costCents > 0)) && (
+          <p className="text-sm text-muted-foreground">Sin costo no hay margen: cargá el costo de compra en Catálogo o registrá la próxima mercadería con su precio.</p>
+        )}
+      </div>
+    </Panel>
   )
 }

@@ -34,6 +34,9 @@ import { getLocalDayAndMinutes, DEFAULT_TIMEZONE } from '@/lib/restaurant-time'
 import { beliefParamsForLocation, stateFromDoc } from './projector'
 import { dishRecipeKey, loadCurrentRecipes, type CurrentRecipe } from './catalog'
 import { InventoryError, type InventoryContext } from './route'
+import { resaleSkuOf } from './resale-sku'
+
+export { resaleSkuOf }
 
 export interface StockRow {
   skuId: string
@@ -267,11 +270,13 @@ interface MenuItemView {
   priceCents: number
   /** Foto del plato en el menú (para reconocerlo en Recetas). */
   imageUrl: string | null
-  variants: Array<{ name: string; priceCents: number }>
+  variants: Array<{ name: string; priceCents: number; variantId: string | null }>
   modifiers: string[]
+  /** Ítem proyectado desde el catálogo comercial (multi-rubro). */
+  catalog: { productId: string; kind: 'product' | 'service'; defaultVariantId: string | null } | null
 }
 
-function flattenMenu(menu: { categories?: unknown[] } | null): MenuItemView[] {
+export function flattenMenu(menu: { categories?: unknown[] } | null): MenuItemView[] {
   const out: MenuItemView[] = []
   const optionNames = (groups: unknown[] | undefined, acc: Set<string>) => {
     for (const g of (groups ?? []) as Array<{ options?: Array<{ name?: string; subGroups?: unknown[] }> }>) {
@@ -282,19 +287,35 @@ function flattenMenu(menu: { categories?: unknown[] } | null): MenuItemView[] {
     }
   }
   const pushItems = (items: unknown[] | undefined, categoryName: string, inherited: unknown[]) => {
-    for (const it of (items ?? []) as Array<{ _id?: unknown; name: string; price?: number; imageUrl?: string; variants?: Array<{ name: string; price: number; customizationGroups?: unknown[] }>; customizationGroups?: unknown[] }>) {
+    for (const it of (items ?? []) as Array<{
+      _id?: unknown
+      name: string
+      price?: number
+      imageUrl?: string
+      variants?: Array<{ name: string; price: number; variantId?: string | null; customizationGroups?: unknown[] }>
+      customizationGroups?: unknown[]
+      catalogLink?: { productId?: unknown; kind?: string; defaultVariantId?: unknown } | null
+    }>) {
       if (!it._id) continue
       const mods = new Set<string>()
       optionNames([...inherited, ...(it.customizationGroups ?? [])], mods)
       for (const v of it.variants ?? []) optionNames(v.customizationGroups, mods)
+      const link = it.catalogLink?.productId ? it.catalogLink : null
       out.push({
         menuItemId: String(it._id),
         name: it.name,
         categoryName,
         priceCents: it.price ?? 0,
         imageUrl: it.imageUrl || null,
-        variants: (it.variants ?? []).map((v) => ({ name: v.name, priceCents: v.price })),
+        variants: (it.variants ?? []).map((v) => ({ name: v.name, priceCents: v.price, variantId: v.variantId ? String(v.variantId) : null })),
         modifiers: [...mods],
+        catalog: link
+          ? {
+              productId: String(link.productId),
+              kind: link.kind === 'service' ? 'service' : 'product',
+              defaultVariantId: link.defaultVariantId ? String(link.defaultVariantId) : null,
+            }
+          : null,
       })
     }
   }
@@ -312,7 +333,7 @@ function flattenMenu(menu: { categories?: unknown[] } | null): MenuItemView[] {
  */
 async function costMap(ctx: InventoryContext, locationId: mongoose.Types.ObjectId) {
   const [skus, states, consumption] = await Promise.all([
-    InventorySKU.find({ tenantId: ctx.tenantObjectId }).select('name canonicalUnit lastUnitCostCents isActive').lean(),
+    InventorySKU.find({ tenantId: ctx.tenantObjectId }).select('name canonicalUnit lastUnitCostCents isActive kind catalogVariantId').lean(),
     InventoryState.find({ tenantId: ctx.tenantObjectId, locationId }).select('skuId storageLocationId avgUnitCostCents').lean(),
     InventoryStorageLocation.findOne({ tenantId: ctx.tenantObjectId, locationId, isDefaultConsumption: true }).select('_id').lean(),
   ])
@@ -323,8 +344,21 @@ async function costMap(ctx: InventoryContext, locationId: mongoose.Types.ObjectI
     const key = String(s.skuId)
     if (String(s.storageLocationId) === consumptionId || !avg.has(key)) avg.set(key, s.avgUnitCostCents)
   }
-  return new Map(skus.map((s) => [String(s._id), { name: s.name, unit: s.canonicalUnit, isActive: s.isActive, costCents: avg.get(String(s._id)) ?? s.lastUnitCostCents }]))
+  return new Map(
+    skus.map((s) => [
+      String(s._id),
+      {
+        name: s.name,
+        unit: s.canonicalUnit,
+        isActive: s.isActive,
+        kind: s.kind,
+        catalogVariantId: s.catalogVariantId ?? null,
+        costCents: avg.get(String(s._id)) ?? s.lastUnitCostCents,
+      },
+    ]),
+  )
 }
+
 
 export function recipeCostCents(items: Array<{ skuId: unknown; quantity: number; unit: string }>, costs: Map<string, { unit: string; costCents: number }>): { costCents: number; missingCost: number } {
   let total = 0
@@ -387,7 +421,8 @@ export async function loadRecipesView(ctx: InventoryContext, locationId: string)
       : [],
   )
 
-  const items = flattenMenu(menu as never)
+  // Los servicios del catálogo no tienen stock ni costo de mercadería: no son de inventario.
+  const items = flattenMenu(menu as never).filter((it) => it.catalog?.kind !== 'service')
   const recipeView = (r: CurrentRecipe, priceCents: number) => {
     const { costCents, missingCost } = recipeCostCents(r.items, costs)
     return {
@@ -401,11 +436,73 @@ export async function loadRecipesView(ctx: InventoryContext, locationId: string)
       missingCost,
       priceCents,
       foodCostPct: priceCents > 0 && costCents > 0 ? Math.round((costCents / priceCents) * 1000) / 10 : null,
+      stockSkuId: r.usesBaseRecipe ? null : resaleSkuOf(r.items, costs),
+    }
+  }
+
+  // Catálogo comercial: cada variante descuenta 1 unidad de su insumo de
+  // mercadería (lib/inventory/sales). No hay receta guardada: se muestra la
+  // «receta implícita» para costear y contar igual que un plato.
+  const merchByVariant = new Map<string, string>()
+  for (const [skuId, c] of costs) if (c.catalogVariantId && c.isActive && c.kind === 'merchandise') merchByVariant.set(c.catalogVariantId, skuId)
+  const catalogView = (variantId: string | null, variantName: string | null, priceCents: number) => {
+    const skuId = variantId ? merchByVariant.get(variantId) ?? null : null
+    if (!skuId) return null
+    const items = [{ skuId, quantity: 1, unit: 'unit' }]
+    const { costCents, missingCost } = recipeCostCents(items, costs)
+    return {
+      recipeId: `catalog:${variantId}`,
+      recipeKey: `catalog:${variantId}`,
+      variantName,
+      version: 0,
+      usesBaseRecipe: false,
+      items: items.map((i) => ({ ...i, skuName: costs.get(skuId)?.name ?? '—' })),
+      costCents,
+      missingCost,
+      priceCents,
+      foodCostPct: priceCents > 0 && costCents > 0 ? Math.round((costCents / priceCents) * 1000) / 10 : null,
+      stockSkuId: skuId,
     }
   }
 
   const usedKeys = new Set<string>()
   const view = items.map((it) => {
+    if (it.catalog) return catalogItemView(it)
+    return menuItemView(it)
+  })
+
+  function catalogItemView(it: MenuItemView) {
+    const sold = ranking.get(it.menuItemId)
+    const base = it.variants.length === 0 ? catalogView(it.catalog!.defaultVariantId, null, it.priceCents) : null
+    const variants = it.variants.map((v) => {
+      const recipe = catalogView(v.variantId, v.name, v.priceCents)
+      return {
+        name: v.name,
+        priceCents: v.priceCents,
+        status: (recipe ? 'own' : 'no_recipe') as ReturnType<typeof resolveDishRecipe>['status'],
+        soldLast30d: sold?.byVariant.get(normalizeName(v.name)) ?? 0,
+        recipe,
+      }
+    })
+    const skuIds = [base?.stockSkuId, ...variants.map((v) => v.recipe?.stockSkuId)].filter((s): s is string => Boolean(s))
+    const linked = it.variants.length === 0 ? Boolean(base) : variants.every((v) => v.recipe)
+    const missingCounts = skuIds.filter((id) => !anchored.has(id)).map((id) => ({ skuId: id, name: costs.get(id)?.name ?? '—' }))
+    const coverage: DishCoverage = !linked ? 'no_recipe' : missingCounts.length > 0 ? 'needs_counts' : 'controlled'
+    return {
+      ...it,
+      kind: 'resale' as const,
+      source: 'catalog' as const,
+      soldLast30d: sold?.total ?? 0,
+      coverage,
+      base,
+      variantStates: variants,
+      missingCounts,
+      recipes: [base, ...variants.map((v) => v.recipe)].filter(Boolean),
+      hasRecipe: linked,
+    }
+  }
+
+  function menuItemView(it: MenuItemView) {
     const baseKey = dishRecipeKey(locationId, it.menuItemId, null)
     const base = recipeMap.get(baseKey) ?? null
     if (base) usedKeys.add(baseKey)
@@ -445,8 +542,15 @@ export async function loadRecipesView(ctx: InventoryContext, locationId: string)
           : 'controlled'
 
     const baseView = base ? recipeView(base, it.priceCents) : null
+    // Reventa: la receta es «1 unidad de un producto» (marcado desde Inventario
+    // o cargado a mano así). Las variantes con receta propia también lo son.
+    const resale =
+      Boolean(baseView?.stockSkuId) &&
+      variants.every((v) => v.status === 'base_confirmed' || (v.status === 'own' && Boolean(v.recipe?.stockSkuId)) || v.status === 'no_recipe')
     return {
       ...it,
+      kind: (resale ? 'resale' : 'dish') as 'resale' | 'dish',
+      source: 'menu' as const,
       soldLast30d: sold?.total ?? 0,
       coverage,
       base: baseView,
@@ -456,7 +560,7 @@ export async function loadRecipesView(ctx: InventoryContext, locationId: string)
       recipes: [baseView, ...variants.map((v) => v.recipe)].filter(Boolean),
       hasRecipe: Boolean(base),
     }
-  })
+  }
   view.sort((a, b) => b.soldLast30d - a.soldLast30d || a.name.localeCompare(b.name, 'es'))
 
   // R9: recetas vigentes que ya no corresponden a un plato o variante del menú.
@@ -480,6 +584,8 @@ export async function loadRecipesView(ctx: InventoryContext, locationId: string)
       needsCounts: count('needs_counts'),
       variantsPending: count('variants_pending'),
       noRecipe: count('no_recipe'),
+      resale: view.filter((v) => v.kind === 'resale').length,
+      dishes: view.filter((v) => v.kind === 'dish').length,
     },
     orphans,
     preparations: [...preparationMap.values()].map((p) => ({
@@ -543,6 +649,16 @@ export async function dishCostsForLocation(tenantId: string, locationId: string)
     if (r.variantName || !r.menuItemId) continue
     const { costCents } = recipeCostCents(r.items, costs)
     if (costCents > 0) out.set(String(r.menuItemId), costCents)
+  }
+  // Productos del catálogo (una sola variante): costo de su insumo de mercadería.
+  const menu = await Menu.findOne({ tenantId: tid, locationId: locOid }).select('categories').lean()
+  const merch = new Map<string, number>()
+  for (const c of costs.values()) if (c.catalogVariantId && c.costCents > 0) merch.set(c.catalogVariantId, c.costCents)
+  if (merch.size > 0) {
+    for (const it of flattenMenu(menu as never)) {
+      const cost = it.catalog?.defaultVariantId ? merch.get(it.catalog.defaultVariantId) : undefined
+      if (cost && !out.has(it.menuItemId)) out.set(it.menuItemId, cost)
+    }
   }
   return out
 }
