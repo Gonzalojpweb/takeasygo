@@ -158,3 +158,33 @@ apps/saas/.assistant-eval/
 # SDK y drivers de Epson (fiscal): binarios del fabricante, nunca al repo
 /EpsonFiscalDriver_*/
 /EpsonFiscalInterface.*/
+
+# ─── Confidencial: nunca al repo ────────────────────────────────────────────
+# Mapa local del código (graphify): describe todo el sistema.
+graphify-out/
+# Scripts de una sola vez contra producción: llevan comercios reales.
+apps/saas/scripts/_tmp-*
+# Material suelto en la raíz: estrategia comercial, propuestas, contratos,
+# certificados, capturas, plantillas y videos de comercios.
+/*.md
+!/README.md
+/*.docx
+/*.doc
+/*.pdf
+/*.pptx
+/*.png
+/*.PNG
+/*.jpg
+/*.JPG
+/*.jpeg
+/*.JPEG
+/*.webp
+/*.mp4
+/*.MP4
+/*.mov
+/*.MOV
+# Instrucciones que regenera `next dev` en cada arranque (no son código).
+apps/saas/AGENTS.md
+# Scripts para un comercio puntual (precios, cartas, roles, auditorías):
+# van en esta carpeta, que nunca se sube.
+apps/saas/scripts/clientes/

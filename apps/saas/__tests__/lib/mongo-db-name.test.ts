@@ -7,18 +7,18 @@ import {
 describe('resolveMongoDbName', () => {
   it('extrae el nombre de base declarado', () => {
     expect(
-      resolveMongoDbName('mongodb+srv://user:pass@takeasygo.ssjlhfw.mongodb.net/takeasygo-staging?retryWrites=true&w=majority')
+      resolveMongoDbName('mongodb+srv://user:pass@cluster0.example.mongodb.net/takeasygo-staging?retryWrites=true&w=majority')
     ).toBe('takeasygo-staging')
-    expect(resolveMongoDbName('mongodb+srv://user:pass@takeasygo.ssjlhfw.mongodb.net/test?retryWrites=true')).toBe('test')
+    expect(resolveMongoDbName('mongodb+srv://user:pass@cluster0.example.mongodb.net/test?retryWrites=true')).toBe('test')
     expect(resolveMongoDbName('mongodb://localhost:27017/takeasygo-staging')).toBe('takeasygo-staging')
     expect(resolveMongoDbName('mongodb://localhost:27017/mydb?authSource=admin')).toBe('mydb')
-    expect(resolveMongoDbName('mongodb+srv://user:pass@takeasygo.ssjlhfw.mongodb.net/mydb')).toBe('mydb')
-    expect(resolveMongoDbName('mongodb+srv://user:pass@takeasygo.ssjlhfw.mongodb.net/mydb/')).toBe('mydb')
+    expect(resolveMongoDbName('mongodb+srv://user:pass@cluster0.example.mongodb.net/mydb')).toBe('mydb')
+    expect(resolveMongoDbName('mongodb+srv://user:pass@cluster0.example.mongodb.net/mydb/')).toBe('mydb')
   })
 
   it('devuelve "" si el URI no declara nombre de base', () => {
-    expect(resolveMongoDbName('mongodb+srv://user:pass@takeasygo.ssjlhfw.mongodb.net/?retryWrites=true')).toBe('')
-    expect(resolveMongoDbName('mongodb+srv://user:pass@takeasygo.ssjlhfw.mongodb.net')).toBe('')
+    expect(resolveMongoDbName('mongodb+srv://user:pass@cluster0.example.mongodb.net/?retryWrites=true')).toBe('')
+    expect(resolveMongoDbName('mongodb+srv://user:pass@cluster0.example.mongodb.net')).toBe('')
     expect(resolveMongoDbName('mongodb://localhost:27017/')).toBe('')
     expect(resolveMongoDbName('mongodb://localhost:27017')).toBe('')
     expect(resolveMongoDbName('mongodb://localhost:27017/?authSource=admin')).toBe('')
