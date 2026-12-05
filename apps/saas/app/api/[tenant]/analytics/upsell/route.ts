@@ -205,7 +205,22 @@ export async function GET(
     const overallConversionRate =
       totalAdds > 0 ? Math.round((totalConversions / totalAdds) * 100) : 0
 
+    // 04/12/2026: resumen por recomendación (menú vs checkout) para ver cuál vende más.
+    const bySource = UPSELL_SOURCES.map((source) => {
+      const mine = rows.filter((r) => r.source === source)
+      const adds = mine.reduce((s, r) => s + r.adds, 0)
+      const conversions = mine.reduce((s, r) => s + r.conversions, 0)
+      return {
+        source,
+        adds,
+        conversions,
+        revenue: mine.reduce((s, r) => s + r.revenue, 0),
+        conversionRate: adds > 0 ? Math.round((conversions / adds) * 100) : 0,
+      }
+    })
+
     return NextResponse.json({
+      bySource,
       period: {
         from: range.from,
         to: range.to,
