@@ -6,7 +6,7 @@
 // hay muchos clientes y pocas sedes (por dónde crecer). Todo sale de una foto
 // agregada (CityDemandSnapshot): ningún dato personal llega hasta acá.
 
-import { useMemo, useState, useTransition } from 'react'
+import { useMemo, useState, useTransition, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { Loader2, MapPinned, RefreshCw, Repeat, Shuffle, Store, Users } from 'lucide-react'
@@ -52,7 +52,12 @@ export default function CityDemandDashboard({ current, previous }: { current: Sn
   const [showCells, setShowCells] = useState(false)
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
 
+  // Un clic a la vez: el doble clic mandaba dos pedidos y el segundo chocaba
+  // con el límite de una foto por minuto.
+  const inFlight = useRef(false)
   async function generate() {
+    if (inFlight.current) return
+    inFlight.current = true
     setGenerating(true)
     try {
       const res = await fetch('/api/superadmin/city-map', {
@@ -61,12 +66,20 @@ export default function CityDemandDashboard({ current, previous }: { current: Sn
         body: JSON.stringify({ months }),
       })
       const data = await res.json().catch(() => ({}))
+      // 06/12/2026: un segundo clic dentro del mismo minuto (doble clic) no es
+      // un error: la foto ya se generó y se muestra la última.
+      if (res.status === 429 && data.code === 'too_soon') {
+        toast.info('La foto se actualizó hace menos de un minuto: ya estás viendo la última.')
+        startTransition(() => router.refresh())
+        return
+      }
       if (!res.ok) throw new Error(data.error ?? 'No se pudo generar la foto')
       toast.success(`Foto actualizada: ${fmt(data.snapshot?.totals?.customers ?? 0)} clientes`)
       startTransition(() => router.refresh())
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo generar la foto')
     } finally {
+      inFlight.current = false
       setGenerating(false)
     }
   }
