@@ -91,6 +91,27 @@ function envOverride(flag: string): boolean | undefined {
 }
 
 /**
+ * Valor guardado de una flag. La clave es plana con punto ('inventory.v3').
+ * 06/12/2026: el botón de Inventario V3 la guardaba con $set por ruta
+ * ('flags.inventory.v3'), que Mongo convierte en { inventory: { v3 } }; esa
+ * forma anidada (heredada) también se lee, para que esos comercios funcionen.
+ * La plana manda si existen las dos. Para escribir: setTenantFlag
+ * (lib/feature-flags-server.ts).
+ */
+export function readFlagValue(tenant: FlaggedTenant | null | undefined, flag: string): boolean | string | number | null | undefined {
+  const flags = tenant?.flags as Record<string, unknown> | null | undefined
+  if (!flags) return undefined
+  const flat = flags[flag]
+  if (flat !== undefined) return flat as boolean | string | number | null
+  let node: unknown = flags
+  for (const part of flag.split('.')) {
+    if (!node || typeof node !== 'object') return undefined
+    node = (node as Record<string, unknown>)[part]
+  }
+  return node === undefined || (node !== null && typeof node === 'object') ? undefined : (node as boolean | string | number | null)
+}
+
+/**
  * Resuelve una flag booleana para un tenant. `tenant` puede ser un documento
  * Mongoose o un objeto plano (`.lean()`), ya que `flags` es un campo Mixed.
  */
@@ -102,7 +123,7 @@ export function isFlagEnabled(
   const env = envOverride(flag)
   if (env !== undefined) return env
 
-  const raw = tenant?.flags?.[flag]
+  const raw = readFlagValue(tenant, flag)
   if (raw === undefined || raw === null) return defaultValue
   if (typeof raw === 'boolean') return raw
   return raw === 'true' || raw === 1 || raw === '1'
@@ -154,7 +175,7 @@ export function getFlagMode(
   const env = envModeOverride(flag)
   if (env !== undefined) return env
 
-  const raw = tenant?.flags?.[flag]
+  const raw = readFlagValue(tenant, flag)
   if (raw === undefined || raw === null) return defaultMode
   return normalizeMode(raw) ?? defaultMode
 }

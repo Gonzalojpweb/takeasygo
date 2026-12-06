@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import Tenant from '@/models/Tenant'
+import { setTenantFlag } from '@/lib/feature-flags-server'
 import { FLAGS } from '@/lib/feature-flags'
 import { inventoryRoute, readInventoryBody, InventoryError } from '@/lib/inventory/route'
 
@@ -22,10 +22,9 @@ export const POST = inventoryRoute('manage', async (ctx) => {
 
   const { enabled } = parsed.data
 
-  await Tenant.updateOne(
-    { _id: ctx.tenantObjectId },
-    { $set: { [`flags.${FLAGS.INVENTORY_V3}`]: enabled } }
-  )
+  // 06/12/2026: antes $set por ruta ('flags.inventory.v3') guardaba la flag
+  // anidada y la app no la reconocía. setTenantFlag la guarda plana.
+  await setTenantFlag(ctx.tenantObjectId, FLAGS.INVENTORY_V3, enabled)
 
   return NextResponse.json({
     ok: true,
