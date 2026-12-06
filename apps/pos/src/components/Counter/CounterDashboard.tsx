@@ -35,6 +35,8 @@ import { useNow } from "../../hooks/useNow"
 import { usePopularProducts } from "../../hooks/usePopularProducts"
 import { useCounterConfig } from "../../hooks/useCounterConfig"
 import { WorkspaceViewBar } from "../shared/WorkspaceViewBar"
+import { posFeatures, type PosFeatures } from "../layout/contexts"
+import { homeCounterView, visibleCounterViewIds, type CounterView } from "./counter-views"
 import { OPEN_APP_ORDERS_EVENT } from "../layout/AppOrderBanner"
 import { SalonSetup } from "./SalonSetup"
 import { ReservationsView } from "./ReservationsView"
@@ -96,12 +98,11 @@ import { chargeOnPoint, isPointEnabled, PointChargeError } from "../../services/
 import { chargeWithQr, isQrEnabled, QrChargeError } from "../../services/mp-qr"
 import { BackButton } from "../shared/BackButton"
 
-type CounterView = "salon" | "mostrador" | "entrantes" | "delivery" | "reservaciones"
 type Scene = "salon" | "mesa" | "mover" | "productos" | "revision" | "cobro" | "cierre" | "setup" | "mostrador_rapido" | "mostrador_entregas" | "entrantes" | "delivery" | "reservaciones"
 type EntrantesSubView = "gateway" | "kanban"
 
 interface ViewDef {
-  id: string
+  id: CounterView
   label: string
   icon: ComponentType<{ size?: number; className?: string }>
 }
@@ -137,13 +138,21 @@ function describePosError(err: unknown, fallback: string): string {
   return fallback
 }
 
-export function CounterDashboard({ role }: { role?: string } = {}) {
+const ALL_FEATURES = posFeatures(undefined)
+
+export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: string; features?: PosFeatures } = {}) {
   const { state } = useAuth()
   const tenantId = state.status === "authenticated" ? state.tenantId : undefined
   const jwt = state.status === "authenticated" ? state.jwt?.accessToken : undefined
 
-  const [scene, setScene] = useState<Scene>("salon")
-  const [view, setView] = useState<CounterView>("salon")
+  // Multi-rubro (06/12/2026): un comercio que no es gastronómico no ve Salón
+  // ni Reservaciones (ruido visual) y el Counter arranca en Mostrador.
+  const visibleViews = useMemo(() => visibleCounterViewIds(features), [features])
+  const homeView = homeCounterView(features)
+  const showReservations = visibleViews.includes("reservaciones")
+
+  const [scene, setScene] = useState<Scene>(() => (homeView === "salon" ? "salon" : "mostrador_rapido"))
+  const [view, setView] = useState<CounterView>(homeView)
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null)
   const [cart, setCart] = useState<CartItem[]>([])
   const [customer, setCustomer] = useState<CustomerProfile | null>(null)
@@ -235,7 +244,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
   // Configuración › Mostrador: con o sin las fotos del menú (la elige el admin).
   const { showProductImages } = useCounterConfig(tenantId)
   // Obs. 24/10: reservas del día (badge en «Reservaciones», mesa reservada en el salón).
-  const { reservations, unseen: unseenReservations, byTable: reservationsByTable, refresh: refreshReservations, clearUnseen } = useReservations(tenantId)
+  const { reservations, unseen: unseenReservations, byTable: reservationsByTable, refresh: refreshReservations, clearUnseen } = useReservations(tenantId, showReservations)
   const [reservationBusyId, setReservationBusyId] = useState<string | null>(null)
   const { tables, occupyTable, freeTable, reserveTable, occupyTableForLoading, occupyTableWithGuests, setTableGuests, bindTableOrder, markNeedsBill, moveTable, updateTableSetup } = useTables()
   // Fase C: quitar plato enviado (con motivo), cambiar / unir mesas.
@@ -801,7 +810,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
   // Fase A (2026-10): las vistas del Counter viven en el header (una sola
   // franja arriba), no en un renglón propio que le roba alto al workspace.
   const counterViews = useMemo(
-    () => COUNTER_VIEWS.map((v) =>
+    () => COUNTER_VIEWS.filter((v) => visibleViews.includes(v.id)).map((v) =>
       v.id === "reservaciones" ? { ...v, badge: unseenReservations }
       : v.id === "mostrador" ? { ...v, badge: pickupOrders.length }
       : v.id === "delivery" ? { ...v, badge: deliveryOrders.length }
@@ -809,7 +818,7 @@ export function CounterDashboard({ role }: { role?: string } = {}) {
       : v.id === "entrantes" ? { ...v, badge: gatewayOrders.length, alert: gatewayOrders.length > 0 }
       : v
     ),
-    [unseenReservations, pickupOrders.length, deliveryOrders.length, gatewayOrders.length]
+    [visibleViews, unseenReservations, pickupOrders.length, deliveryOrders.length, gatewayOrders.length]
   )
 
   // El aviso global «Ver pedido» trae a Pedidos App desde cualquier pantalla.

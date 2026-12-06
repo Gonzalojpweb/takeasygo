@@ -27,7 +27,7 @@ import { useAppOrderAlert } from "./hooks/useAppOrderAlert"
 import { applyAppUpdate, isAppUpdateReady, subscribeAppUpdate } from "./services/app-update"
 import { LayoutProvider, useLayout } from "./components/layout/LayoutContext"
 import { PanelResizer, useContextPanelWidth } from "./components/layout/PanelResizer"
-import { contextsForRole, findContext, roleLabel, type ContextId } from "./components/layout/contexts"
+import { contextsForRole, findContext, posFeatures, roleLabel, type ContextId } from "./components/layout/contexts"
 import type { SessionProfile } from "./services/auth-api"
 import {
   startConnectivityMonitoring,
@@ -397,7 +397,9 @@ function AppShell({
   const role = profile?.role ?? tokenRole
   // Orden 31/10 (P1.3): emite las facturas pendientes aunque nadie mire Facturación.
   useFiscalRecoveryPulse(tenantId, role)
-  const contexts = useMemo(() => contextsForRole(role), [role])
+  const modules = profile?.modules
+  const features = useMemo(() => posFeatures(modules), [modules])
+  const contexts = useMemo(() => contextsForRole(role, modules), [role, modules])
 
   // Un rol que perdió acceso al contexto activo vuelve al primero permitido.
   const current = contexts.some((c) => c.id === activeContext)
@@ -458,7 +460,9 @@ function AppShell({
       />
 
       <main className="workspace" aria-label={current.title}>
-        {current.id === "counter" && <CounterDashboard role={role} />}
+        {/* key: si cambian los módulos del rubro (otra sesión), el Counter
+            arranca de nuevo en su vista inicial (Salón o Mostrador). */}
+        {current.id === "counter" && <CounterDashboard key={`${features.dineIn}-${features.reservations}`} role={role} features={features} />}
         {current.id === "waiter" && <WaiterDashboard role={role} />}
         {current.id === "flota" && <FlotaWidget />}
         {current.id === "caja" && <CashDashboard role={role} />}

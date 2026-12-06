@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import express from "express"
 import type { Server } from "node:http"
 import mongoose from "mongoose"
-import { UserModel } from "@takeasygo/db"
+import { UserModel, TenantModel } from "@takeasygo/db"
 import { decodeJwt } from "@takeasygo/business/jwt"
 import { posPinLookup, resolvePosPinPepper } from "@takeasygo/business/pos-pin"
 import "./setup"
@@ -127,6 +127,23 @@ describe("login por PIN", () => {
     expect(body.profile.userName).toBe("cashier-482915")
     expect(body.profile.role).toBe("cashier")
     expect(typeof body.profile.tenantName).toBe("string")
+  })
+
+  it("perfil con los módulos del rubro: un comercio retail no tiene salón ni reservas", async () => {
+    await TenantModel.collection.insertOne({ _id: new mongoose.Types.ObjectId(TENANT), name: "Tienda", vertical: "retail" })
+    await createUser("cashier", "482915")
+    const body = await (await login("482915")).json()
+    expect(body.profile.tenantName).toBe("Tienda")
+    expect(body.profile.modules).toContain("takeaway")
+    expect(body.profile.modules).not.toContain("dineIn")
+    expect(body.profile.modules).not.toContain("reservations")
+  })
+
+  it("perfil de un comercio sin rubro (gastronomía de siempre): salón y reservas", async () => {
+    await TenantModel.collection.insertOne({ _id: new mongoose.Types.ObjectId(TENANT), name: "Resto" })
+    await createUser("cashier", "482915")
+    const body = await (await login("482915")).json()
+    expect(body.profile.modules).toEqual(expect.arrayContaining(["dineIn", "reservations"]))
   })
 
   it("el token del PIN trae authTime (base del refresh)", async () => {

@@ -138,10 +138,33 @@ export const ROS_CONTEXTS: readonly RosContext[] = [
   },
 ]
 
-/** Contextos visibles para un rol. Sin rol conocido (Sync viejo) se muestran los de caja. */
-export function contextsForRole(role: string | undefined): RosContext[] {
+/**
+ * Contextos visibles para un rol. Sin rol conocido (Sync viejo) se muestran los de caja.
+ * `modules` = módulos del rubro (perfil del Sync): un comercio sin salón
+ * (`dineIn`) no muestra la vista del mozo. Sin `modules`, todo como siempre.
+ */
+export function contextsForRole(role: string | undefined, modules?: readonly string[]): RosContext[] {
   const effective = role && KNOWN_ROLES.includes(role as (typeof KNOWN_ROLES)[number]) ? role : "cashier"
-  return ROS_CONTEXTS.filter((c) => c.roles.includes(effective))
+  const features = posFeatures(modules)
+  return ROS_CONTEXTS.filter((c) => c.roles.includes(effective) && (c.id !== "waiter" || features.dineIn))
+}
+
+/** Qué partes gastronómicas del POS ve el comercio según su rubro. */
+export interface PosFeatures {
+  /** Salón, mesas y vista del mozo. */
+  dineIn: boolean
+  /** Reservaciones. */
+  reservations: boolean
+}
+
+/**
+ * Multi-rubro (06/12/2026): un comercio que no es gastronómico no ve Salón ni
+ * Reservaciones (ruido visual). Sin lista de módulos (Sync anterior, sesión
+ * guardada) se muestra todo, para no quitarle nada a un restaurante.
+ */
+export function posFeatures(modules: readonly string[] | null | undefined): PosFeatures {
+  if (!Array.isArray(modules)) return { dineIn: true, reservations: true }
+  return { dineIn: modules.includes("dineIn"), reservations: modules.includes("reservations") }
 }
 
 export function findContext(id: string): RosContext {

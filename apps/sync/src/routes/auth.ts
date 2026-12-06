@@ -2,7 +2,7 @@ import { Router } from "express"
 import type { Response } from "express"
 import mongoose from "mongoose"
 import { signJwt, HUB_TOKEN_TTL_MS, HUB_SESSION_MAX_AGE_MS } from "@takeasygo/business/jwt"
-import { SAAS_TO_POS_ROLE, VALID_DEVICE_ROLES, deviceTypeForPosRole } from "@takeasygo/business"
+import { SAAS_TO_POS_ROLE, VALID_DEVICE_ROLES, deviceTypeForPosRole, resolveModules, type ModuleKey, type VerticalTenant } from "@takeasygo/business"
 import { posPinLookup, resolvePosPinPepper } from "@takeasygo/business/pos-pin"
 import { config } from "../config"
 import { validate, loginSchema } from "../middleware/validation"
@@ -73,6 +73,13 @@ export interface SessionProfile {
   role: string
   tenantName: string
   locationName: string | null
+  /**
+   * Módulos del rubro del comercio (lib verticals: los del rubro ± los del
+   * superadmin). El POS oculta Salón y Reservaciones si faltan `dineIn` y
+   * `reservations`. Solo presentación. Si la lectura falla se omite y el POS
+   * muestra todo, como antes.
+   */
+  modules?: ModuleKey[]
 }
 
 async function buildProfile(
@@ -82,7 +89,7 @@ async function buildProfile(
   locationId: string | null | undefined
 ): Promise<SessionProfile> {
   const [tenant, location] = await Promise.all([
-    TenantModel.findById(tenantId).select("name").lean().catch(() => null),
+    TenantModel.findById(tenantId).select("name vertical moduleOverrides flags").lean().catch(() => null),
     locationId
       ? LocationModel.findOne({ _id: locationId, tenantId }).select("name").lean().catch(() => null)
       : Promise.resolve(null),
@@ -92,6 +99,7 @@ async function buildProfile(
     role: posRole,
     tenantName: (tenant as { name?: string } | null)?.name ?? "",
     locationName: (location as { name?: string } | null)?.name ?? null,
+    ...(tenant ? { modules: resolveModules(tenant as VerticalTenant) } : {}),
   }
 }
 

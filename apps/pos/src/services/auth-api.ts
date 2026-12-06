@@ -7,6 +7,12 @@ export interface SessionProfile {
   role: string
   tenantName: string
   locationName: string | null
+  /**
+   * Módulos del rubro del comercio (Sync, 06/12/2026): sin `dineIn` no hay
+   * Salón ni mozo; sin `reservations` no hay Reservaciones. Ausente (Sync
+   * anterior o sesión guardada antes) = se muestra todo, como siempre.
+   */
+  modules?: string[]
 }
 
 export interface LoginResponse {
