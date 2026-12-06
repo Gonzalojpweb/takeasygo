@@ -24,6 +24,7 @@ import { TakeawayItemCard } from '@/components/menu/items/TakeawayItemCard'
 import { resolveCategoryLayout, resolveSubcategoryLayout, findAnchorCategoryId, type CategoryLayout } from '@/lib/menu-layout'
 import { storefrontPresetFor, catalogCategoryDefaultsToGrid, isShopStorefront, storefrontBaseFor } from '@/lib/storefront/templates'
 import { searchShopItems, type ShopSearchHit } from '@/lib/storefront/search'
+import { FLAGS, isFlagEnabled } from '@/lib/feature-flags'
 import PointsStickyBar from '@/components/menu/PointsStickyBar'
 import { saveClubPhoneForCheckout } from '@/lib/cart-restore-client'
 import GeofenceFeedback from '@/components/feedback/GeofenceFeedback'
@@ -209,6 +210,9 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
   // producto. Solo con plantilla de tienda + interruptor del superadmin; la
   // carta de los restaurantes no pasa por acá. Carrito y checkout: los mismos.
   const shop = isShopStorefront(tenant)
+  // Buscador en la carta de restaurantes (06/12/2026): encendido por defecto,
+  // el superadmin lo puede apagar. La tienda tiene el suyo en el encabezado.
+  const cartaSearch = !shop && isFlagEnabled(tenant, FLAGS.STOREFRONT_CARTA_SEARCH, true)
   const storeBase = storefrontBaseFor(tenant)
   const [shopQuery, setShopQuery] = useState('')
   const [shopCategory, setShopCategory] = useState('')
@@ -1443,12 +1447,16 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
   const shopCategories = shop ? categories.filter((c: any) => getAllCategoryItems(c).some(isItemVisible)) : []
   // Un filtro que dejó de existir (categoría oculta) vuelve a «Todo».
   const activeShopCategory = shop && shopCategories.some((c: any) => String(c._id) === shopCategory) ? shopCategory : ''
-  const shopSearching = shop && shopQuery.trim().length > 0
+  const shopSearching = (shop || cartaSearch) && shopQuery.trim().length > 0
   const shopHits: ShopSearchHit[] = shopSearching
-    ? searchShopItems(activeShopCategory ? shopCategories.filter((c: any) => String(c._id) === activeShopCategory) : shopCategories, shopQuery, isItemVisible)
+    ? searchShopItems(
+      shop ? (activeShopCategory ? shopCategories.filter((c: any) => String(c._id) === activeShopCategory) : shopCategories) : categories,
+      shopQuery,
+      isItemVisible,
+    )
     : []
   /** Destacados, promos, Club, más vendidos y combos: en la carta siempre; en la tienda solo en «Todo» sin búsqueda. */
-  const showTopSections = !shop || (!activeShopCategory && !shopSearching)
+  const showTopSections = (!shop && !cartaSearch) || (!activeShopCategory && !shopSearching)
   const visibleCategories = shop && activeShopCategory
     ? categories.filter((c: any) => String(c._id) === activeShopCategory)
     : categories
@@ -1700,6 +1708,38 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
           </div>
         )}
 
+        {/* Carta de restaurantes: buscador arriba del contenido (no fijo, para no achicar la pantalla) */}
+        {cartaSearch && (
+          <div className="mb-6">
+            <div className="relative">
+              <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: text, opacity: 0.5 }} />
+              <input
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                value={shopQuery}
+                onChange={e => setShopQuery(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Escape' && shopQuery) { e.preventDefault(); setShopQuery('') } }}
+                placeholder={locale === 'en' ? 'Search the menu' : 'Buscar en la carta'}
+                aria-label={locale === 'en' ? 'Search the menu' : 'Buscar en la carta'}
+                className="w-full h-11 rounded-xl border pl-9 pr-10 text-base outline-none focus:ring-2"
+                style={{ borderColor: primary + '30', backgroundColor: bg, color: text }}
+              />
+              {shopQuery && (
+                <button
+                  type="button"
+                  onClick={() => setShopQuery('')}
+                  aria-label="Borrar búsqueda"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full"
+                  style={{ color: text }}>
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Tienda: con un filtro o una búsqueda solo se ven los productos */}
         {showTopSections && (<>
         {/* Featured strip — shown first so repeat customers reach products immediately */}
@@ -1832,7 +1872,7 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
             {shopHits.length > 0 && (
               <CategoryItemsLayout
                 items={shopHits}
-                layout="grid"
+                layout={shop ? 'grid' : 'list'}
                 getKey={(h: ShopSearchHit) => String(h.item._id)}
                 renderItem={(h: ShopSearchHit, l) => renderTakeawayItem(h.item, h.category, h.subcategoryId, l)}
                 primary={primary}

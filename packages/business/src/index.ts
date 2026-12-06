@@ -301,3 +301,6 @@ export {
   type ModuleOverrides,
   type VerticalTenant,
 } from "./verticals"
+
+// Búsqueda compartida (06/12/2026): mismo criterio en SaaS, menú, POS y Sync.
+export * from "./search"

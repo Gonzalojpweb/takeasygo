@@ -139,6 +139,7 @@ export default function EditTenantForm({ tenant, adminEmail: initialAdminEmail, 
     modules: resolveModules({ ...tenant, flags: {} }),
     // Tienda (05/12/2026): interruptor por comercio.
     shopEnabled: isFlagEnabled(tenant, FLAGS.STOREFRONT_SHOP),
+    cartaSearch: isFlagEnabled(tenant, FLAGS.STOREFRONT_CARTA_SEARCH, true),
   }))
   const [form, setForm] = useState({
     name: tenant.name,

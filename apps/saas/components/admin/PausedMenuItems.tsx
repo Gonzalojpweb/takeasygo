@@ -1,5 +1,6 @@
 'use client'
 
+import { searchPredicate } from '@takeasygo/business/browser'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Card, CardContent } from '@/components/ui/card'
@@ -53,30 +54,30 @@ export default function PausedMenuItems({
   const [locationFilter, setLocationFilter] = useState<string>('all')
   const [toggling, setToggling] = useState<string | null>(null)
 
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const itemFields = (item: (typeof items)[number]) => [item.name, { text: item.categoryName, weight: 0.6 }]
+  const customizationFields = (c: (typeof customizations)[number]) => [c.label, c.categoryName, c.itemName, c.subcategoryName, ...c.parentGroups]
+  const pausedMatch = searchPredicate(search, [
+    ...items.map(itemFields),
+    ...categories.map((cat) => [cat.categoryName]),
+    ...customizations.map(customizationFields),
+  ])
   const filteredItems = items.filter((item) => {
-    const matchesSearch =
-      item.name.toLowerCase().includes(search.toLowerCase()) ||
-      item.categoryName.toLowerCase().includes(search.toLowerCase())
+    const matchesSearch = pausedMatch(itemFields(item))
     const matchesLocation =
       locationFilter === 'all' || item.locationId === locationFilter
     return matchesSearch && matchesLocation
   })
 
   const filteredCategories = categories.filter((cat) => {
-    const matchesSearch = cat.categoryName
-      .toLowerCase()
-      .includes(search.toLowerCase())
+    const matchesSearch = pausedMatch([cat.categoryName])
     const matchesLocation =
       locationFilter === 'all' || cat.locationId === locationFilter
     return matchesSearch && matchesLocation
   })
 
   const filteredCustomizations = customizations.filter((c) => {
-    const q = search.toLowerCase()
-    const matchesSearch =
-      !q ||
-      [c.label, c.categoryName, c.itemName ?? '', c.subcategoryName ?? '', ...c.parentGroups]
-        .some((text) => text.toLowerCase().includes(q))
+    const matchesSearch = pausedMatch(customizationFields(c))
     const matchesLocation = locationFilter === 'all' || c.locationId === locationFilter
     return matchesSearch && matchesLocation
   })

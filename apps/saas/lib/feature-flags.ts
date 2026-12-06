@@ -52,6 +52,9 @@ export const FLAGS = {
    *  link /tienda) en comercios con plantilla de tienda. Off = la carta de
    *  siempre con los textos de su plantilla. Ver lib/storefront/templates.ts. */
   STOREFRONT_SHOP: 'storefront.tienda',
+  /** Buscador en la carta pública de restaurantes (06/12/2026). Encendido por
+   *  defecto (isFlagEnabled(…, true)); el superadmin lo puede apagar. */
+  STOREFRONT_CARTA_SEARCH: 'storefront.cartaSearch',
 } as const
 
 export type FlagKey = (typeof FLAGS)[keyof typeof FLAGS]

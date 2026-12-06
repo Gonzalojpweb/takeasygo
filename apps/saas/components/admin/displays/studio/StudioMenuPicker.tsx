@@ -9,6 +9,7 @@
 // · «Traer de mi carta» para las plantillas con platos fijos: completa
 //   nombre, descripción, precio y foto de ese lugar.
 // ============================================================================
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useState } from 'react'
 import { ChevronDown, ChevronUp, ImageIcon, Link2, RotateCcw, X } from 'lucide-react'
 import StudioImageField from './StudioImageField'
@@ -49,7 +50,8 @@ export function MenuSourcePicker({ tenantSlug, label, hint, max, allowAll, produ
 }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<string | null>(null)
-  const list = products.filter((p) => p.isAvailable && (!q || `${p.name} ${p.category}`.toLowerCase().includes(q.toLowerCase())))
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras, errores de tipeo).
+  const list = filterBySearch(products.filter((p) => p.isAvailable), q, (p) => [p.name, { text: p.category, weight: 0.6 }])
   const byId = new Map(products.map((p) => [p._id, p]))
   const chosen = productIds.map((id) => byId.get(id)).filter((p): p is CatalogProduct => !!p)
   const allCount = products.filter((p) => p.isAvailable && (!categoryIds.length || (p.categoryId && categoryIds.includes(p.categoryId)))).length

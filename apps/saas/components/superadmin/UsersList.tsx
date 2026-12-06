@@ -1,5 +1,6 @@
 'use client'
 
+import { useDebounce } from '@/hooks/useDebounce'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Search,
@@ -60,6 +61,8 @@ export default function UsersList({}: Props) {
   const [users, setUsers] = useState<UserData[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  // 06/12/2026: una consulta cuando se deja de tipear (no una por tecla).
+  const debouncedSearch = useDebounce(search.trim(), 300)
   const [roleFilter, setRoleFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [page, setPage] = useState(1)
@@ -75,7 +78,7 @@ export default function UsersList({}: Props) {
       const params = new URLSearchParams({
         page: String(page),
         limit: '15',
-        search,
+        search: debouncedSearch,
       })
       if (roleFilter) params.set('role', roleFilter)
       if (statusFilter) params.set('status', statusFilter)
@@ -93,7 +96,7 @@ export default function UsersList({}: Props) {
     } finally {
       setLoading(false)
     }
-  }, [page, search, roleFilter, statusFilter])
+  }, [page, debouncedSearch, roleFilter, statusFilter])
 
   useEffect(() => { fetchUsers() }, [fetchUsers])
 

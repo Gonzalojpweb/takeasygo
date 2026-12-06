@@ -1,62 +1,63 @@
 // ============================================================================
-// Buscador de la tienda (05/12/2026)
+// Buscador de la tienda y de la carta pública (05/12/2026; 06/12 búsqueda compartida)
 // ============================================================================
-// Busca en lo que se muestra de la tienda (carta proyectada: platos de la
-// carta e ítems del catálogo comercial). Sin servidor: la tienda ya tiene la
-// carta completa de la sede.
-//
-//   · Sin acentos ni mayúsculas: «cafe» encuentra «Café».
-//   · Varias palabras: tienen que aparecer todas, en cualquier campo
-//     («funda samsung» encuentra la funda de marca Samsung).
-//   · Campos: nombre, descripción, marca, modelo, variantes (nombre, código y
-//     código de barras), etiquetas y nombre de la categoría/subcategoría.
-//
-// Módulo puro (cliente y servidor, sin dependencias).
+// Busca en lo que se muestra (carta proyectada: platos de la carta e ítems del
+// catálogo comercial), sin servidor: la página ya tiene la carta de la sede.
+// El criterio es el de todo TakeasyGO (@takeasygo/business → search):
+//   · sin tildes ni mayúsculas, todas las palabras en cualquier orden;
+//   · código / código de barras exacto primero; después empieza con,
+//     palabra que empieza con, contiene y, si no hay nada, errores de tipeo;
+//   · campos: nombre, marca, modelo, variantes, códigos, etiquetas,
+//     categoría/subcategoría, características y descripción.
 // ============================================================================
+
+import { matchesSearch, normalizeSearch, prepareSearch, runSearch, searchWords, type SearchFieldInput } from '@takeasygo/business/browser'
 
 type AnyObj = Record<string, any>
 
-/** Texto comparable: minúsculas, sin acentos, espacios simples. */
+/** Texto comparable: minúsculas, sin tildes, espacios simples. */
 export function normalizeSearchText(value: unknown): string {
-  return String(value ?? '')
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim()
+  return normalizeSearch(value)
 }
 
 /** Palabras de la búsqueda (vacío = sin búsqueda). */
 export function searchTokens(query: string): string[] {
-  return normalizeSearchText(query).split(' ').filter(Boolean)
+  return searchWords(query)
 }
 
-/** Todo el texto buscable de un ítem, ya normalizado. */
-export function itemSearchText(item: AnyObj, categoryName = '', subcategoryName = ''): string {
+/** Campos buscables de un ítem de la carta, del más importante al menos. */
+export function itemSearchFields(item: AnyObj, categoryName = '', subcategoryName = ''): SearchFieldInput[] {
   const link = item?.catalogLink ?? {}
-  const parts: unknown[] = [
+  const codes: SearchFieldInput[] = Array.isArray(link.variantCodes)
+    ? link.variantCodes.flatMap((v: AnyObj) => [{ text: v?.code, code: true }, { text: v?.barcode, code: true }, { text: v?.name, weight: 0.7 }])
+    : []
+  return [
     item?.name,
-    item?.nameTranslations?.en,
-    item?.description,
-    link.brand,
-    link.model,
-    categoryName,
-    subcategoryName,
-    ...(Array.isArray(item?.tags) ? item.tags : []),
-    ...(Array.isArray(item?.variants) ? item.variants.map((v: AnyObj) => v?.name) : []),
-    ...(Array.isArray(link.variantCodes)
-      ? link.variantCodes.flatMap((v: AnyObj) => [v?.name, v?.code, v?.barcode])
-      : []),
-    ...(Array.isArray(link.specs) ? link.specs.map((s: AnyObj) => s?.value) : []),
+    { text: item?.nameTranslations?.en, weight: 0.9 },
+    { text: link.brand, weight: 0.9 },
+    { text: link.model, weight: 0.9 },
+    ...codes,
+    ...(Array.isArray(item?.variants) ? item.variants.map((v: AnyObj) => ({ text: v?.name, weight: 0.7 })) : []),
+    ...(Array.isArray(item?.tags) ? item.tags.map((t: unknown) => ({ text: t, weight: 0.6 })) : []),
+    { text: categoryName, weight: 0.5 },
+    { text: subcategoryName, weight: 0.5 },
+    ...(Array.isArray(link.specs) ? link.specs.map((s: AnyObj) => ({ text: s?.value, weight: 0.4 })) : []),
+    { text: item?.description, weight: 0.3 },
   ]
-  return normalizeSearchText(parts.filter(p => p != null && p !== '').join(' '))
+}
+
+/** Todo el texto buscable de un ítem, ya normalizado (diagnóstico y pruebas). */
+export function itemSearchText(item: AnyObj, categoryName = '', subcategoryName = ''): string {
+  return itemSearchFields(item, categoryName, subcategoryName)
+    .map(f => normalizeSearch(f && typeof f === 'object' ? f.text : f))
+    .filter(Boolean)
+    .join(' ')
 }
 
 /** ¿El ítem coincide con todas las palabras? Sin palabras = sí. */
 export function itemMatchesTokens(item: AnyObj, tokens: string[], categoryName = '', subcategoryName = ''): boolean {
   if (tokens.length === 0) return true
-  const text = itemSearchText(item, categoryName, subcategoryName)
-  return tokens.every(t => text.includes(t))
+  return matchesSearch(itemSearchFields(item, categoryName, subcategoryName), tokens.join(' '))
 }
 
 export interface ShopSearchHit {
@@ -66,10 +67,10 @@ export interface ShopSearchHit {
 }
 
 /**
- * Resultados de la búsqueda en toda la carta, en el orden de la tienda
- * (categoría → ítems directos → subcategorías). `isVisible` decide qué se
- * puede mostrar (disponible, del canal y en horario). Un ítem que aparece en
- * dos lugares se muestra una sola vez.
+ * Resultados de la búsqueda en toda la carta, del más parecido al menos
+ * (empate: el orden de la carta). `isVisible` decide qué se puede mostrar
+ * (disponible, del canal y en horario). Un ítem que aparece en dos lugares se
+ * muestra una sola vez.
  */
 export function searchShopItems(
   categories: AnyObj[],
@@ -77,22 +78,24 @@ export function searchShopItems(
   isVisible: (item: AnyObj) => boolean,
   limit = 120,
 ): ShopSearchHit[] {
-  const tokens = searchTokens(query)
-  if (tokens.length === 0) return []
+  if (searchWords(query).length === 0) return []
   const seen = new Set<string>()
-  const hits: ShopSearchHit[] = []
+  const pool: Array<ShopSearchHit & { categoryName: string; subcategoryName: string }> = []
   const consider = (item: AnyObj, category: AnyObj, sub?: AnyObj) => {
-    if (hits.length >= limit) return
     const key = String(item?._id ?? '')
     if (!key || seen.has(key) || !isVisible(item)) return
-    if (!itemMatchesTokens(item, tokens, category?.name ?? '', sub?.name ?? '')) return
     seen.add(key)
-    hits.push({ item, category, ...(sub ? { subcategoryId: String(sub._id) } : {}) })
+    pool.push({ item, category, ...(sub ? { subcategoryId: String(sub._id) } : {}), categoryName: category?.name ?? '', subcategoryName: sub?.name ?? '' })
   }
   for (const category of categories ?? []) {
     for (const item of category?.items ?? []) consider(item, category)
     const subs = [...(category?.subcategories ?? [])].sort((a: AnyObj, b: AnyObj) => (a?.sortOrder ?? 0) - (b?.sortOrder ?? 0))
     for (const sub of subs) for (const item of sub?.items ?? []) consider(item, category, sub)
   }
-  return hits
+  const prepared = prepareSearch(pool, p => itemSearchFields(p.item, p.categoryName, p.subcategoryName))
+  return runSearch(prepared, query, { limit }).map(({ item: p }) => ({
+    item: p.item,
+    category: p.category,
+    ...(p.subcategoryId ? { subcategoryId: p.subcategoryId } : {}),
+  }))
 }

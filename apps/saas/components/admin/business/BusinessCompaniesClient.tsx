@@ -1,5 +1,6 @@
 'use client'
 
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Building2, Plus, X, Check, Loader2, Search, Trash2, Pencil, ToggleLeft, ToggleRight, Globe } from 'lucide-react'
@@ -75,12 +76,8 @@ export default function BusinessCompaniesClient({ companies: initial, tenantSlug
     notes: '',
   })
 
-  const filtered = search
-    ? companies.filter(c =>
-        c.companyName.toLowerCase().includes(search.toLowerCase()) ||
-        c.companyAdminEmail.toLowerCase().includes(search.toLowerCase())
-      )
-    : companies
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const filtered = filterBySearch(companies, search, c => [c.companyName, { text: c.companyAdminEmail, weight: 0.6 }])
 
   function getLocalPaymentConfig(company: Company): { paymentMode: string; paymentTerms: string } {
     const settings = company.tenantSettings?.find(s => s.tenantId === tenantId)

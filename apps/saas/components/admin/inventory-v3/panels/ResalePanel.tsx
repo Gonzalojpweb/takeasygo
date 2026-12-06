@@ -9,6 +9,7 @@
 // recetas (POST /inventory/resale): nada se pisa si ya había receta.
 // ============================================================================
 
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useMemo, useState } from 'react'
 import { PackageCheck, Search } from 'lucide-react'
 import { invApi } from '../data/api'
@@ -56,7 +57,8 @@ function Picker({ ctx, data, requested, onClose, onChanged }: { ctx: PanelProps[
   const [done, setDone] = useState<ResaleResult | null>(null)
 
   const q = query.trim().toLowerCase()
-  const visible = candidates.filter((c) => !q || c.name.toLowerCase().includes(q) || c.categoryName.toLowerCase().includes(q))
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const visible = filterBySearch(candidates, q, (c) => [c.name, { text: c.categoryName, weight: 0.6 }])
   const byCategory = useMemo(() => {
     const m = new Map<string, typeof visible>()
     for (const c of visible) m.set(c.categoryName, [...(m.get(c.categoryName) ?? []), c])

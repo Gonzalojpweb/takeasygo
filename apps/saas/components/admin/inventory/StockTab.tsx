@@ -8,6 +8,7 @@
 // "¿por qué creemos lo que creemos?" con los eventos del ledger.
 // ============================================================================
 
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useMemo, useState } from 'react'
 import { History, Loader2, Search } from 'lucide-react'
 import QuickCapture from './QuickCapture'
@@ -65,7 +66,8 @@ export default function StockTab({ tenantSlug, locationId }: { tenantSlug: strin
 
   const visible = useMemo(() => {
     const f = filter.trim().toLowerCase()
-    return (rows ?? []).filter((r) => !f || r.name.toLowerCase().includes(f) || (CATEGORY_LABEL[r.category] ?? '').toLowerCase().includes(f))
+    // 06/12/2026: búsqueda compartida (sin tildes, por palabras, errores de tipeo).
+    return filterBySearch(rows ?? [], f, (r) => [r.name, { text: CATEGORY_LABEL[r.category], weight: 0.6 }])
   }, [rows, filter])
 
   async function openHistory(row: Row) {

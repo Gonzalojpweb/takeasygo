@@ -1,5 +1,6 @@
 'use client'
 
+import { useDebounce } from '@/hooks/useDebounce'
 import { useState, useEffect, useCallback } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -48,6 +49,8 @@ export default function RedemptionHistory({ tenantSlug }: { tenantSlug: string }
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState<string>('')
   const [searchTerm, setSearchTerm] = useState('')
+  // 06/12/2026: una consulta cuando se deja de tipear (no una por tecla).
+  const debouncedSearchTerm = useDebounce(searchTerm.trim(), 300)
   const [page, setPage] = useState(1)
 
   const fetchRedemptions = useCallback(async () => {
@@ -55,7 +58,7 @@ export default function RedemptionHistory({ tenantSlug }: { tenantSlug: string }
     try {
       const params = new URLSearchParams()
       if (statusFilter) params.append('status', statusFilter)
-      if (searchTerm.trim()) params.append('search', searchTerm.trim())
+      if (debouncedSearchTerm) params.append('search', debouncedSearchTerm)
       params.append('page', String(page))
       params.append('limit', '20')
 
@@ -69,7 +72,7 @@ export default function RedemptionHistory({ tenantSlug }: { tenantSlug: string }
     } finally {
       setLoading(false)
     }
-  }, [tenantSlug, statusFilter, searchTerm, page])
+  }, [tenantSlug, statusFilter, debouncedSearchTerm, page])
 
   useEffect(() => {
     fetchRedemptions()

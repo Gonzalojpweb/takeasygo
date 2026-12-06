@@ -1,5 +1,6 @@
 'use client'
 
+import { searchPredicate } from '@takeasygo/business/browser'
 import { useState, useTransition, useEffect, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -363,10 +364,12 @@ export default function OrdersManager({ orders, locationMap, tenantSlug, trialOr
   }, {} as Record<string, number>)
   const activeCount = ACTIVE_STATUSES.reduce((sum, s) => sum + (countByStatus[s] || 0), 0)
 
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const orderFields = (o: (typeof orders)[number]) => [{ text: o.orderNumber, code: true }, o.orderNumber, o.customer?.name]
+  const orderMatch = searchPredicate(searchTerm, orders.map(orderFields))
   const filtered = orders.filter(order => {
     const matchSearch = !searchTerm ||
-      order.orderNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      order.customer.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      orderMatch(orderFields(order)) ||
       (order.customer.phone || '').includes(searchTerm)
 
     const isScheduled = order.orderTiming === 'scheduled' && order.scheduledStatus !== 'expired'

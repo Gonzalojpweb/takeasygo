@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { Product, MenuCategory } from "@takeasygo/types"
+import { searchItems, type SearchFieldInput } from "@takeasygo/business/browser"
 import { ChevronLeft, Search, SlidersHorizontal, Star, X } from "lucide-react"
 import { formatCurrency } from "../../utils/format"
 import { isCoarsePointer } from "../../utils/touch"
@@ -7,7 +8,7 @@ import { menuThumbUrl } from "../../utils/images"
 import { largeOptionGroups } from "../../utils/option-availability"
 import { OptionAvailabilitySheet } from "./OptionAvailabilitySheet"
 import type { ProductConfigDraft } from "./ProductConfigSheet"
-import { catalogSearchText, findByCode, presetForVariant } from "../../utils/catalog-scan"
+import { findByCode, presetForVariant } from "../../utils/catalog-scan"
 
 // ============================================================================
 // Selector de productos (Fase B, 2026-10)
@@ -95,9 +96,6 @@ function unavailableLabel(p: Product): string {
   return p.unavailableReason === "stock" ? "Sin inventario" : "Faltante"
 }
 
-function normalize(text: string): string {
-  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
-}
 
 /**
  * Búsqueda en toda la carta: sin tildes ni mayúsculas, cada palabra tiene
@@ -157,14 +155,21 @@ const ProductTile = memo(function ProductTile({ product, index, marked, tapN, pa
   )
 })
 
-export function searchProducts(products: Product[], query: string): Product[] {
-  const terms = normalize(query.trim()).split(/\s+/).filter(Boolean)
-  if (terms.length === 0) return products
-  return products.filter((p) => {
-    // Multi-rubro: también por código interno o de barras del catálogo.
-    const hay = normalize(`${p.name} ${p.description ?? ""} ${p.category} ${catalogSearchText(p)}`)
-    return terms.every((t) => hay.includes(t))
-  })
+// 06/12/2026: búsqueda compartida de TakeasyGO (@takeasygo/business): sin
+// tildes, por palabras, código o código de barras exacto primero, después
+// empieza con / contiene y, si no hay nada, con errores de tipeo
+// («milaneza» → Milanesa). Local sobre la carta guardada: anda sin conexión.
+const productSearchFields = (p: Product): SearchFieldInput[] => [
+  p.name,
+  { text: p.category, weight: 0.6 },
+  // Multi-rubro: también por código interno o de barras del catálogo.
+  ...(p.catalog?.variants ?? []).flatMap((v) => [{ text: v.code, code: true }, { text: v.barcode, code: true }]),
+  { text: p.description, weight: 0.3 },
+]
+
+export function searchProducts(products: Product[], query: string, tieBreak?: (a: Product, b: Product) => number): Product[] {
+  if (!query.trim()) return products
+  return searchItems(products, query, productSearchFields, { tieBreak })
 }
 
 function isTypingTarget(el: Element | null): boolean {

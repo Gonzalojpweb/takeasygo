@@ -1,5 +1,6 @@
 'use client'
 
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useMemo, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { OptionGridButton } from './OptionGridButton'
@@ -46,7 +47,6 @@ interface Props {
   onToggle: (optionName: string) => void
 }
 
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 export default function LargeOptionPicker({ groupName, options, selectedNames, max, required, primaryColor, textColor, bgColor = '#ffffff', imageFor, onToggle }: Props) {
   const [q, setQ] = useState('')
@@ -55,18 +55,23 @@ export default function LargeOptionPicker({ groupName, options, selectedNames, m
   const sections = useMemo(() => displaySections(options), [options])
   const families = sections.map(([name, list]) => [name, list.length] as const).filter(([name]) => name)
 
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras y con errores de tipeo).
+  const matched = useMemo(
+    () => (q.trim() ? new Set(filterBySearch(options, q, o => [o.name, { text: o.section, weight: 0.5 }]).map(o => o.name)) : null),
+    [options, q],
+  )
   const visible = useMemo(() => {
-    const nq = norm(q.trim())
+    const nq = q.trim()
     return sections
       .filter(([name]) => nq || !fam || name === fam)
       .map(([name, list]) => [
         name,
         list
-          .filter(o => !nq || norm(o.name).includes(nq))
+          .filter(o => !matched || matched.has(o.name))
           .sort((a, b) => Number(!!a.soldOut) - Number(!!b.soldOut)),
       ] as [string, Option[]])
       .filter(([, list]) => list.length > 0)
-  }, [sections, q, fam])
+  }, [sections, q, fam, matched])
 
   const multi = max != null && max > 1
   const full = multi && selectedNames.length >= max

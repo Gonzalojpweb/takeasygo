@@ -1,5 +1,6 @@
 'use client'
 
+import { useDebounce } from '@/hooks/useDebounce'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Search,
@@ -60,6 +61,8 @@ export default function AppConsumersList() {
   const [consumers, setConsumers] = useState<ConsumerData[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
+  // 06/12/2026: una consulta cuando se deja de tipear (no una por tecla).
+  const debouncedSearch = useDebounce(search.trim(), 300)
   const [zoneFilter, setZoneFilter] = useState('')
   const [onboardingFilter, setOnboardingFilter] = useState('')
   const [notificationsFilter, setNotificationsFilter] = useState('')
@@ -75,7 +78,7 @@ export default function AppConsumersList() {
       const params = new URLSearchParams({
         page: String(page),
         limit: '20',
-        search,
+        search: debouncedSearch,
       })
       if (zoneFilter) params.set('zone', zoneFilter)
       if (onboardingFilter) params.set('onboarding', onboardingFilter)
@@ -93,7 +96,7 @@ export default function AppConsumersList() {
     } finally {
       setLoading(false)
     }
-  }, [page, search, zoneFilter, onboardingFilter, notificationsFilter])
+  }, [page, debouncedSearch, zoneFilter, onboardingFilter, notificationsFilter])
 
   useEffect(() => { fetchConsumers() }, [fetchConsumers])
   useEffect(() => { setPage(1) }, [search, zoneFilter, onboardingFilter, notificationsFilter])

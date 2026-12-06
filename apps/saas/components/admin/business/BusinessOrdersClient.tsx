@@ -1,5 +1,6 @@
 'use client'
 
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useState, useEffect } from 'react'
 import { Search, ShoppingBag, Building2, Clock, CreditCard } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -62,13 +63,8 @@ export default function BusinessOrdersClient({ tenantSlug }: Props) {
     load()
   }, [tenantSlug, statusFilter])
 
-  const filtered = search
-    ? orders.filter(o =>
-        o.orderNumber.toLowerCase().includes(search.toLowerCase()) ||
-        o.companyName.toLowerCase().includes(search.toLowerCase()) ||
-        o.customer.name.toLowerCase().includes(search.toLowerCase())
-      )
-    : orders
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const filtered = filterBySearch(orders, search, o => [{ text: o.orderNumber, code: true }, o.orderNumber, o.companyName, o.customer?.name])
 
   const inputCls = "w-full bg-muted/40 border-2 border-border/60 focus:border-primary/40 focus:bg-white text-foreground text-sm font-medium rounded-2xl px-4 py-3 outline-none transition-all shadow-sm"
 

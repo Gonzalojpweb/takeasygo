@@ -1,5 +1,6 @@
 'use client'
 
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -86,13 +87,8 @@ export default function SuperadminBusinessCompaniesClient({ companies: initial, 
     tenantSettings: {} as Record<string, { paymentMode: string; paymentTerms: string }>,
   })
 
-  const filtered = search
-    ? companies.filter(c =>
-        c.companyName.toLowerCase().includes(search.toLowerCase()) ||
-        c.companyAdminEmail.toLowerCase().includes(search.toLowerCase()) ||
-        c.tenantNames.some(n => n.toLowerCase().includes(search.toLowerCase()))
-      )
-    : companies
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const filtered = filterBySearch(companies, search, c => [c.companyName, { text: c.companyAdminEmail, weight: 0.6 }, ...c.tenantNames])
 
   function toggleFormTenant(tid: string) {
     setForm(p => {

@@ -8,6 +8,7 @@
 // tres estados distintos, con texto (no solo color).
 // ============================================================================
 
+import { searchPredicate } from '@takeasygo/business/browser'
 import { useMemo, useState } from 'react'
 import { ChevronRight, PackageOpen, Search } from 'lucide-react'
 import { invApi } from '../data/api'
@@ -84,9 +85,11 @@ export default function ProductsView({ ctx }: { ctx: V3Context }) {
   if (stock.status === 'error' && !stock.data) return <ErrorBlock error={stock.error} onRetry={stock.reload} what="los productos" />
 
   const q = query.trim().toLowerCase()
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const productMatch = searchPredicate(query, items.map((i) => [i.name]))
   const visible = items.filter(
     (i) =>
-      (!q || i.name.toLowerCase().includes(q)) &&
+      (!q || productMatch([i.name])) &&
       (filter === 'all' || (filter === 'attention' ? needsAttention(i.state) && i.state.state !== 'no_data' : i.state.state === 'no_data')),
   )
   const counts = {

@@ -1,5 +1,6 @@
 'use client'
 
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
 import { Percent, Clock, Hash, Trash2, Save, RotateCcw, Tag, ShoppingBag, Search, X, ChevronDown, ChevronRight } from 'lucide-react'
@@ -232,26 +233,18 @@ export default function ClubDiscountConfig({ tenantSlug, categories }: Props) {
   // Filtered lists
   const filteredCategories = useMemo(() => {
     if (!catSearch.trim()) return categories
-    const q = normalize(catSearch)
-    return categories.filter((cat: any) => normalize(cat.name).includes(q))
+    // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+    return filterBySearch(categories, catSearch, (cat: any) => [cat.name])
   }, [categories, catSearch])
 
   const filteredSubcategories = useMemo(() => {
     if (!subSearch.trim()) return allSubcategories
-    const q = normalize(subSearch)
-    return allSubcategories.filter((sub: any) =>
-      normalize(sub.name).includes(q) || normalize(sub.categoryName).includes(q)
-    )
+    return filterBySearch(allSubcategories, subSearch, (sub: any) => [sub.name, { text: sub.categoryName, weight: 0.6 }])
   }, [allSubcategories, subSearch])
 
   const filteredItems = useMemo(() => {
     if (!itemSearch.trim()) return allItems
-    const q = normalize(itemSearch)
-    return allItems.filter((item: any) =>
-      normalize(item.name).includes(q) ||
-      normalize(item.categoryName).includes(q) ||
-      (item.subcategoryName && normalize(item.subcategoryName).includes(q))
-    )
+    return filterBySearch(allItems, itemSearch, (item: any) => [item.name, { text: item.categoryName, weight: 0.6 }, { text: item.subcategoryName, weight: 0.6 }])
   }, [allItems, itemSearch])
 
   if (loading) {

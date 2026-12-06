@@ -10,6 +10,7 @@
 // ordena, filtra y muestra.
 // ============================================================================
 
+import { filterBySearch, searchPredicate } from '@takeasygo/business/browser'
 import { useMemo, useState } from 'react'
 import { AlertTriangle, ChevronRight, Coins, PackageX, Percent, Scale, Search, TrendingUp } from 'lucide-react'
 import { invApi } from '../data/api'
@@ -106,9 +107,12 @@ function LocationTable({ ctx }: { ctx: V3Context }) {
   const rows = useMemo(() => {
     const all = data.data?.rows ?? []
     const q = query.trim().toLowerCase()
+    // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+    const profitFields = (r: (typeof all)[number]) => [dishLabel(r), { text: r.categoryName, weight: 0.6 }]
+    const profitMatch = searchPredicate(query, all.map(profitFields))
     const list = all.filter(
       (r) =>
-        (!q || dishLabel(r).toLowerCase().includes(q) || r.categoryName.toLowerCase().includes(q)) &&
+        (!q || profitMatch(profitFields(r))) &&
         (filter === 'all' || (filter === 'low' ? isLowStock(r) : NEEDS_REVIEW.includes(r.status))),
     )
     // Los platos sin costo van siempre al final; entre ellos, por vendidos.
@@ -299,7 +303,7 @@ function CompareTable({ ctx }: { ctx: V3Context }) {
   if (data.status === 'error' && !data.data) return <ErrorBlock error={data.error} onRetry={data.reload} what="la comparación" />
   const { locations, rows, truncated } = data.data!
   const q = query.trim().toLowerCase()
-  const visible = rows.filter((r) => !q || dishLabel(r).toLowerCase().includes(q) || r.categoryName.toLowerCase().includes(q))
+  const visible = filterBySearch(rows, q, (r) => [dishLabel(r), { text: r.categoryName, weight: 0.6 }])
 
   return (
     <div className="space-y-5">

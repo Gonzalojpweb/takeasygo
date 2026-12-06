@@ -27,11 +27,13 @@ export interface VerticalValue {
    * Ausente = no se toca.
    */
   shopEnabled?: boolean
+  /** Buscador en la carta pública (plantillas de carta). Ausente = no se toca; por defecto encendido. */
+  cartaSearch?: boolean
 }
 
 export function defaultVerticalValue(verticalId?: string | null): VerticalValue {
   const v = getVertical(verticalId)
-  return { vertical: v.id, storefrontTemplate: v.recommendedTemplate, modules: [...v.modules], shopEnabled: false }
+  return { vertical: v.id, storefrontTemplate: v.recommendedTemplate, modules: [...v.modules], shopEnabled: false, cartaSearch: true }
 }
 
 interface Props {
@@ -86,6 +88,22 @@ export default function VerticalPicker({ value, onChange, idPrefix = 'vp', field
             </button>
           ))}
         </div>
+        {getStorefrontPreset(value.storefrontTemplate).experience === 'carta' && (
+          <label className="mt-2 flex cursor-pointer items-start gap-3 rounded-xl border border-border px-3 py-2.5">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-5 w-5 flex-shrink-0 accent-primary"
+              checked={value.cartaSearch !== false}
+              onChange={e => onChange({ ...value, cartaSearch: e.target.checked })}
+            />
+            <span>
+              <span className="block text-sm font-bold">Buscador en la carta</span>
+              <span className="block text-[11px] text-muted-foreground">
+                Campo «Buscar en la carta» arriba del menú: sin tildes, por palabras y con errores de tipeo. Encendido por defecto.
+              </span>
+            </span>
+          </label>
+        )}
         {getStorefrontPreset(value.storefrontTemplate).experience === 'tienda' && (
           <label className="mt-2 flex cursor-pointer items-start gap-3 rounded-xl border border-border px-3 py-2.5">
             <input

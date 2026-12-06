@@ -1,5 +1,6 @@
 'use client'
 
+import { searchPredicate } from '@takeasygo/business/browser'
 import { useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -212,12 +213,11 @@ export default function DirectoryManager({ initialEntries, initialStats }: Props
   const [editLoading, setEditLoading] = useState(false)
 
   // ── Filtrado local ───────────────────────────────────────────────────────────
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const entryMatch = searchPredicate(search, entries.map(e => [e.name, { text: e.address, weight: 0.6 }]))
   const filtered = entries.filter(e => {
     if (statusFilter !== 'all' && e.status !== statusFilter) return false
-    if (search.trim()) {
-      const q = search.toLowerCase()
-      return e.name.toLowerCase().includes(q) || e.address.toLowerCase().includes(q)
-    }
+    if (search.trim()) return entryMatch([e.name, { text: e.address, weight: 0.6 }])
     return true
   })
 

@@ -12,6 +12,7 @@
 // de pantallas con otra orientación y vista previa real (el reproductor en un
 // iframe, con la proporción elegida).
 // ============================================================================
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Loader2, Plus, Trash2, AlertTriangle, Monitor, Smartphone } from 'lucide-react'
 import { toast } from 'sonner'
@@ -110,7 +111,8 @@ function missing(m: Module): string | null {
 
 function ProductPicker({ products, value, max, onChange }: { products: Catalog['products']; value: string[]; max: number; onChange: (ids: string[]) => void }) {
   const [q, setQ] = useState('')
-  const list = products.filter((p) => !q || `${p.name} ${p.category}`.toLowerCase().includes(q.toLowerCase()))
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras, errores de tipeo).
+  const list = filterBySearch(products, q, (p) => [p.name, { text: p.category, weight: 0.6 }])
   return (
     <div className="space-y-1.5">
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar producto…" aria-label="Buscar producto" className={inputCls} />

@@ -1,5 +1,6 @@
 'use client'
 
+import { useDebounce } from '@/hooks/useDebounce'
 import { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -328,6 +329,8 @@ function MembersTab({ tenantSlug }: { tenantSlug: string }) {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
+  // 06/12/2026: una consulta cuando se deja de tipear (no una por tecla).
+  const debouncedSearch = useDebounce(search.trim(), 300)
   const [loading, setLoading] = useState(true)
   const limit = 20
 
@@ -335,7 +338,7 @@ function MembersTab({ tenantSlug }: { tenantSlug: string }) {
     setLoading(true)
     try {
       const params = new URLSearchParams({ page: page.toString(), limit: limit.toString() })
-      if (search) params.set('search', search)
+      if (debouncedSearch) params.set('search', debouncedSearch)
       const res = await fetch(`/api/${tenantSlug}/push/members-status?${params}`)
       const json = await res.json()
       setMembers(json.data || [])
@@ -345,7 +348,7 @@ function MembersTab({ tenantSlug }: { tenantSlug: string }) {
     } finally {
       setLoading(false)
     }
-  }, [tenantSlug, page, search])
+  }, [tenantSlug, page, debouncedSearch])
 
   useEffect(() => { fetchMembers() }, [fetchMembers])
 
@@ -429,6 +432,8 @@ function ConsumersTab({ tenantSlug }: { tenantSlug: string }) {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
+  // 06/12/2026: una consulta cuando se deja de tipear (no una por tecla).
+  const debouncedSearch = useDebounce(search.trim(), 300)
   const [pushFilter, setPushFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const limit = 20
@@ -437,7 +442,7 @@ function ConsumersTab({ tenantSlug }: { tenantSlug: string }) {
     setLoading(true)
     try {
       const params = new URLSearchParams({ page: page.toString(), limit: limit.toString() })
-      if (search) params.set('search', search)
+      if (debouncedSearch) params.set('search', debouncedSearch)
       if (pushFilter) params.set('pushFilter', pushFilter)
       const res = await fetch(`/api/${tenantSlug}/push/consumers-status?${params}`)
       const json = await res.json()
@@ -448,7 +453,7 @@ function ConsumersTab({ tenantSlug }: { tenantSlug: string }) {
     } finally {
       setLoading(false)
     }
-  }, [tenantSlug, page, search, pushFilter])
+  }, [tenantSlug, page, debouncedSearch, pushFilter])
 
   useEffect(() => { fetchConsumers() }, [fetchConsumers])
 

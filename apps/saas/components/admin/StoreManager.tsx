@@ -1,5 +1,6 @@
 'use client'
 
+import { searchPredicate } from '@takeasygo/business/browser'
 import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -488,10 +489,10 @@ function StoreItemForm({
     })
   }
 
-  const filteredCategories = categories.filter(cat =>
-    cat.name.toLowerCase().includes(categorySearch.toLowerCase()) ||
-    cat.items.some(item => item.name.toLowerCase().includes(categorySearch.toLowerCase()))
-  )
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const storeFields = (cat: (typeof categories)[number]) => [cat.name, ...cat.items.map(item => ({ text: item.name, weight: 0.8 }))]
+  const storeMatch = searchPredicate(categorySearch, categories.map(storeFields))
+  const filteredCategories = categories.filter(cat => storeMatch(storeFields(cat)))
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()

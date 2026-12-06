@@ -1,5 +1,6 @@
 'use client'
 
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useState, useMemo } from 'react'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -154,11 +155,8 @@ export default function TenantsListClient({ tenants }: { tenants: Tenant[] }) {
 
     // Búsqueda
     if (search.trim()) {
-      const q = search.trim().toLowerCase()
-      list = list.filter(t =>
-        t.name.toLowerCase().includes(q) ||
-        t.slug.toLowerCase().includes(q)
-      )
+      // 06/12/2026: búsqueda compartida (sin tildes, por palabras, errores de tipeo).
+      list = filterBySearch(list, search, t => [t.name, t.slug])
     }
 
     // Filtro plan

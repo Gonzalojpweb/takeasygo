@@ -1,5 +1,6 @@
 'use client'
 
+import { useDebounce } from '@/hooks/useDebounce'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { toPesos } from '@takeasygo/business/browser'
 import { Html5Qrcode } from 'html5-qrcode'
@@ -144,6 +145,8 @@ export default function LoyaltyManager({ tenantSlug, canExport }: Props) {
   const [loading, setLoading]       = useState(true)
   const [statsLoading, setStatsLoading] = useState(true)
   const [search, setSearch]         = useState('')
+  // 06/12/2026: una consulta cuando se deja de tipear (no una por tecla).
+  const debouncedSearch = useDebounce(search.trim(), 300)
   const [page, setPage]             = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [showAddForm, setShowAddForm] = useState(false)
@@ -190,7 +193,7 @@ export default function LoyaltyManager({ tenantSlug, canExport }: Props) {
       const params = new URLSearchParams({
         page: String(page),
         limit: '15',
-        search,
+        search: debouncedSearch,
       })
       if (locationId) params.set('locationId', locationId)
       if (filterMinOrders) params.set('minOrders', filterMinOrders)
@@ -207,7 +210,7 @@ export default function LoyaltyManager({ tenantSlug, canExport }: Props) {
     } finally {
       setLoading(false)
     }
-  }, [tenantSlug, page, search, locationId, filterMinOrders, filterMaxOrders, filterAvgTicketMin, filterAvgTicketMax])
+  }, [tenantSlug, page, debouncedSearch, locationId, filterMinOrders, filterMaxOrders, filterAvgTicketMin, filterAvgTicketMax])
 
   const fetchStats = useCallback(async () => {
     setStatsLoading(true)

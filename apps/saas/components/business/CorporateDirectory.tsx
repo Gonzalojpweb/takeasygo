@@ -1,5 +1,6 @@
 'use client'
 
+import { searchPredicate } from '@takeasygo/business/browser'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Store, Search, Loader2, MapPin, Clock, UtensilsCrossed,
@@ -65,11 +66,11 @@ export default function CorporateDirectory({ corporateAccountId, onSelect, compa
   const allCuisines = [...new Set(restaurants.flatMap(r => r.cuisineTypes))].sort()
 
   // Filter
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const restaurantFields = (r: (typeof restaurants)[number]) => [r.tenantName, r.locationName, { text: r.address, weight: 0.6 }]
+  const restaurantMatch = searchPredicate(search, restaurants.map(restaurantFields))
   const filtered = restaurants.filter(r => {
-    if (search) {
-      const q = search.toLowerCase()
-      if (!r.tenantName.toLowerCase().includes(q) && !r.locationName.toLowerCase().includes(q) && !r.address.toLowerCase().includes(q)) return false
-    }
+    if (search && !restaurantMatch(restaurantFields(r))) return false
     if (cuisineFilter && !r.cuisineTypes.includes(cuisineFilter)) return false
     if (openOnly && r.isOpenNow !== true) return false
     return true

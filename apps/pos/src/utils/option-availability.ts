@@ -1,4 +1,5 @@
 import type { Product, ProductModifier } from "@takeasygo/types"
+import { filterBySearch } from "@takeasygo/business/browser"
 
 // ============================================================================
 // «Disponibles hoy» del POS — grupos grandes (sabores) del catálogo
@@ -58,12 +59,10 @@ export function largeOptionGroups(products: Product[]): AvailabilityGroup[] {
   return [...byKey.values()].sort((a, b) => b.options.length - a.options.length)
 }
 
-const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
-
 /** Opciones filtradas por texto y agrupadas por familia (sin familia al final). */
+// 06/12/2026: búsqueda compartida (sin tildes, por palabras y con errores de tipeo).
 export function sectionedOptions(options: AvailabilityOption[], query: string): Array<[string, AvailabilityOption[]]> {
-  const q = norm(query.trim())
-  const list = q ? options.filter((o) => norm(o.name).includes(q)) : options
+  const list = filterBySearch(options, query, (o) => [o.name, { text: o.section, weight: 0.5 }])
   const order: string[] = []
   const map = new Map<string, AvailabilityOption[]>()
   for (const o of list) {

@@ -1,5 +1,6 @@
 'use client'
 
+import { matchesSearch } from '@takeasygo/business/browser'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -76,8 +77,8 @@ function DishPicker({ categories, value, onChange }: { categories: AnyDoc[]; val
   const [open, setOpen] = useState<string[]>([])
   const [q, setQ] = useState('')
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v])
-  const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-  const match = (name: string) => !q || norm(name).includes(norm(q))
+  // 06/12/2026: búsqueda compartida (sin tildes y por palabras, en cualquier orden).
+  const match = (name: string) => !q || matchesSearch([name], q)
 
   return (
     <div className="space-y-3">

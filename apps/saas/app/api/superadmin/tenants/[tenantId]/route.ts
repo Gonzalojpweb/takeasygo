@@ -135,12 +135,18 @@ export async function PUT(
     // Tienda (05/12/2026): interruptor por comercio. Las claves de flags llevan
     // punto ('storefront.tienda'), así que se reemplaza el objeto entero (igual
     // que /api/superadmin/multisede/flags) en vez de $set con ruta.
-    const shopEnabled = verticalSelection && typeof verticalSelection === 'object' ? (verticalSelection as { shopEnabled?: unknown }).shopEnabled : undefined
-    if (typeof shopEnabled === 'boolean') {
-      const prevFlags = ((oldTenant.toObject() as { flags?: Record<string, unknown> }).flags) ?? {}
-      if ((prevFlags[FLAGS.STOREFRONT_SHOP] === true) !== shopEnabled) {
-        await Tenant.collection.updateOne({ _id: oldTenant._id }, { $set: { flags: { ...prevFlags, [FLAGS.STOREFRONT_SHOP]: shopEnabled } } })
-      }
+    // 06/12/2026: también el buscador de la carta (encendido salvo que se apague).
+    const sel = verticalSelection && typeof verticalSelection === 'object' ? verticalSelection as { shopEnabled?: unknown; cartaSearch?: unknown } : {}
+    const prevFlags = ((oldTenant.toObject() as { flags?: Record<string, unknown> }).flags) ?? {}
+    const nextFlags: Record<string, unknown> = { ...prevFlags }
+    if (typeof sel.shopEnabled === 'boolean' && (prevFlags[FLAGS.STOREFRONT_SHOP] === true) !== sel.shopEnabled) {
+      nextFlags[FLAGS.STOREFRONT_SHOP] = sel.shopEnabled
+    }
+    if (typeof sel.cartaSearch === 'boolean' && (prevFlags[FLAGS.STOREFRONT_CARTA_SEARCH] !== false) !== sel.cartaSearch) {
+      nextFlags[FLAGS.STOREFRONT_CARTA_SEARCH] = sel.cartaSearch
+    }
+    if (JSON.stringify(nextFlags) !== JSON.stringify(prevFlags)) {
+      await Tenant.collection.updateOne({ _id: oldTenant._id }, { $set: { flags: nextFlags } })
     }
 
     const tenant = await Tenant.findByIdAndUpdate(

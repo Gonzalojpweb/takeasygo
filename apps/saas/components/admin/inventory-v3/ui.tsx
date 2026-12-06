@@ -11,10 +11,12 @@
 // · Áreas táctiles de 44 px como mínimo; nunca información solo por color.
 // ============================================================================
 
-import { useId, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, CircleHelp, Loader2, Plus, RefreshCw, Search, X, XCircle } from 'lucide-react'
+import { useId } from 'react'
+import { AlertTriangle, CheckCircle2, CircleHelp, Loader2, Plus, RefreshCw, X, XCircle } from 'lucide-react'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
+import { SearchCombobox } from '@/components/search/SearchCombobox'
+import { normalizeSearch } from '@takeasygo/business/browser'
 import type { ApiError } from './data/api'
 
 export const btnPrimary =
@@ -210,12 +212,24 @@ export function Panel({
 }
 
 // ── Selector de insumos con búsqueda (combobox accesible) ──────────────────
+// 06/12/2026: usa el autocompletado compartido (sin tildes, por palabras,
+// errores de tipeo, código exacto primero) con el mismo teclado de todo el
+// sistema. Con el campo vacío muestra los primeros (más usados primero).
 
 export interface PickerItem {
   id: string
   label: string
   meta?: string
+  /** Código / SKU: si se escribe completo, va primero. */
+  code?: string
 }
+
+// Los insumos de mercadería llevan el código al final del nombre: «Funda · Negra (FUN-NEG)».
+const codeFromLabel = (label: string) => /\(([A-Za-z0-9][A-Za-z0-9-]*)\)\s*$/.exec(label)?.[1]
+const pickerFields = (i: PickerItem) => [i.label, { text: i.code ?? codeFromLabel(i.label), code: true }, { text: i.meta, weight: 0.3 }]
+const pickerKey = (i: PickerItem) => i.id
+const pickerLabel = (i: PickerItem) => i.label
+const pickerMeta = (i: PickerItem) => i.meta
 
 export function SearchPicker({
   label,
@@ -237,112 +251,28 @@ export function SearchPicker({
   error?: string | null
   autoFocus?: boolean
 }) {
-  const id = useId()
-  const listId = `${id}-list`
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(0)
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  const q = query.trim().toLowerCase()
-  const matches = useMemo(
-    () => (q ? items.filter((i) => i.label.toLowerCase().includes(q)) : items).slice(0, 8),
-    [items, q],
-  )
-  const canCreate = Boolean(onCreate && q && !items.some((i) => i.label.toLowerCase() === q))
-  const options = [...matches.map((m) => ({ kind: 'item' as const, ...m })), ...(canCreate ? [{ kind: 'create' as const, id: '__create', label: query.trim() }] : [])]
-
-  function choose(index: number) {
-    const opt = options[index]
-    if (!opt) return
-    if (opt.kind === 'create') onCreate?.(opt.label)
-    else onPick(opt.id)
-    setQuery('')
-    setActive(0)
-    setOpen(false)
-    inputRef.current?.focus()
-  }
-
   return (
-    <div className="relative flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-bold">
-        {label}
-      </label>
-      <div className="relative">
-        <Search size={18} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-        <input
-          ref={inputRef}
-          id={id}
-          role="combobox"
-          aria-expanded={open && options.length > 0}
-          aria-controls={listId}
-          aria-autocomplete="list"
-          aria-activedescendant={open && options[active] ? `${listId}-${active}` : undefined}
-          aria-invalid={Boolean(error)}
-          autoComplete="off"
-          autoFocus={autoFocus}
-          value={query}
-          placeholder={placeholder}
-          onChange={(e) => {
-            setQuery(e.target.value)
-            setActive(0)
-            setOpen(true)
-          }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 120)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault()
-              setOpen(true)
-              setActive((a) => Math.min(a + 1, Math.max(options.length - 1, 0)))
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault()
-              setActive((a) => Math.max(a - 1, 0))
-            } else if (e.key === 'Enter') {
-              if (open && options.length > 0) {
-                e.preventDefault()
-                choose(active)
-              }
-            } else if (e.key === 'Escape') {
-              if (open) {
-                e.stopPropagation()
-                setOpen(false)
-              }
-            }
-          }}
-          className={cn(inputClass, 'pl-10')}
-        />
-      </div>
+    <div className="flex flex-col gap-1.5">
+      <SearchCombobox
+        items={items}
+        getFields={pickerFields}
+        getKey={pickerKey}
+        getLabel={pickerLabel}
+        getMeta={pickerMeta}
+        onSelect={(i) => onPick(i.id)}
+        label={label}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
+        showAllOnEmpty
+        invalid={Boolean(error)}
+        inputClassName={cn(inputClass, 'pl-10')}
+        extraOption={onCreate ? (q) => (
+          items.some((i) => normalizeSearch(i.label) === normalizeSearch(q))
+            ? null
+            : { label: <><Plus size={16} aria-hidden /> {createLabel} «{q}»</>, onSelect: onCreate }
+        ) : undefined}
+      />
       {error && <p className="text-sm font-semibold text-red-700 dark:text-red-300">{error}</p>}
-      {open && options.length > 0 && (
-        <ul id={listId} role="listbox" aria-label={label} className="absolute top-full z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border-2 border-border bg-background p-1 shadow-lg">
-          {options.map((o, i) => (
-            <li
-              key={o.id}
-              id={`${listId}-${i}`}
-              role="option"
-              aria-selected={i === active}
-              onMouseDown={(e) => {
-                e.preventDefault()
-                choose(i)
-              }}
-              onMouseEnter={() => setActive(i)}
-              className={cn('flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg px-3 text-sm', i === active && 'bg-muted')}
-            >
-              {o.kind === 'create' ? (
-                <span className="flex items-center gap-2 font-bold">
-                  <Plus size={16} aria-hidden /> {createLabel} «{o.label}»
-                </span>
-              ) : (
-                <>
-                  <span className="font-semibold">{o.label}</span>
-                  {'meta' in o && o.meta && <span className="text-xs text-muted-foreground">{o.meta}</span>}
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   )
 }

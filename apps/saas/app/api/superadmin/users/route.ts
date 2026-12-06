@@ -1,3 +1,4 @@
+import { mongoSearchFilter } from '@/lib/search/server'
 import { connectDB } from '@/lib/mongoose'
 import User from '@/models/User'
 import bcrypt from 'bcryptjs'
@@ -26,13 +27,9 @@ export async function GET(request: NextRequest) {
     if (status === 'active') filter.isActive = true
     else if (status === 'inactive') filter.isActive = false
 
-    if (search.trim()) {
-      const re = new RegExp(escapeRegex(search.trim()), 'i')
-      filter.$or = [
-        { name: re },
-        { email: re },
-      ]
-    }
+    // 06/12/2026: todas las palabras, sin tildes (lib/search/server).
+    const textFilter = mongoSearchFilter(search, ['name', 'email'])
+    if (textFilter) Object.assign(filter, textFilter)
 
     const skip = (page - 1) * limit
 

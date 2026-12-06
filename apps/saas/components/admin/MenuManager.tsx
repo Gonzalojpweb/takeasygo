@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { matchesSearch, searchPredicate } from '@takeasygo/business/browser'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import LargeGroupEditor, { LargeGroupSummary, type SoldOutContext, type UploadContext } from '@/components/admin/menu/LargeGroupEditor'
 import { isLargeGroup } from '@/lib/menu/sold-out-options'
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core'
@@ -359,22 +360,35 @@ export default function MenuManager({ locations, menus, tenantSlug, userRole, ca
     }
   }, [currentMenu])
 
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de
+  // tipeo solo si nada coincide exacto en toda la carta).
+  const menuMatch = useMemo(() => {
+    const fields = (item: any) => [item?.name, ...((item?.tags || []) as string[]).map((t) => ({ text: t, weight: 0.6 }))]
+    const universe = (localCategories || []).flatMap((c: any) => [
+      [c.name],
+      ...(c.items || []).map(fields),
+      ...(c.subcategories || []).flatMap((sub: any) => [[sub.name], ...(sub.items || []).map(fields)]),
+    ])
+    const pred = searchPredicate(globalSearch, universe)
+    return { item: (it: any) => pred(fields(it)), name: (n: string) => pred([n]) }
+  }, [globalSearch, localCategories])
+
   // Auto-expand categories when searching
   useEffect(() => {
     if (!globalSearch) return
     const q = globalSearch.toLowerCase()
     const matchingIds: string[] = []
     for (const cat of localCategories) {
-      if (cat.name.toLowerCase().includes(q)) {
+      if (menuMatch.name(cat.name)) {
         matchingIds.push(cat._id)
         continue
       }
       const hasMatchingItem = (cat.items || []).some((item: any) =>
-        item.name.toLowerCase().includes(q) || (item.tags || []).some((t: string) => t.toLowerCase().includes(q))
+        menuMatch.item(item)
       )
       const hasMatchingSubcatItem = (cat.subcategories || []).some((sub: any) =>
         (sub.items || []).some((item: any) =>
-          item.name.toLowerCase().includes(q) || (item.tags || []).some((t: string) => t.toLowerCase().includes(q))
+          menuMatch.item(item)
         )
       )
       if (hasMatchingItem || hasMatchingSubcatItem) {
@@ -1061,13 +1075,13 @@ export default function MenuManager({ locations, menus, tenantSlug, userRole, ca
                   const q = globalSearch.toLowerCase()
                   let count = 0
                   for (const cat of localCategories) {
-                    if (cat.name.toLowerCase().includes(q)) { count++; continue }
+                    if (menuMatch.name(cat.name)) { count++; continue }
                     for (const item of (cat.items || [])) {
-                      if (item.name.toLowerCase().includes(q) || (item.tags || []).some((t: string) => t.toLowerCase().includes(q))) count++
+                      if (menuMatch.item(item)) count++
                     }
                     for (const sub of (cat.subcategories || [])) {
                       for (const item of (sub.items || [])) {
-                        if (item.name.toLowerCase().includes(q) || (item.tags || []).some((t: string) => t.toLowerCase().includes(q))) count++
+                        if (menuMatch.item(item)) count++
                       }
                     }
                   }
@@ -1142,17 +1156,17 @@ export default function MenuManager({ locations, menus, tenantSlug, userRole, ca
                 const isExpanded = expandedCategories.includes(category._id)
                 const q = globalSearch.toLowerCase()
                 const isSearching = q.length > 0
-                const categoryMatches = isSearching && category.name.toLowerCase().includes(q)
+                const categoryMatches = isSearching && menuMatch.name(category.name)
                 const filterItem = (item: any) => {
                   if (!isSearching) return true
-                  return item.name.toLowerCase().includes(q) || (item.tags || []).some((t: string) => t.toLowerCase().includes(q))
+                  return menuMatch.item(item)
                 }
                 const filteredItems = isSearching ? (category.items || []).filter(filterItem) : category.items
                 const filteredSubcategories = isSearching
                   ? (category.subcategories || []).map((sub: any) => ({
                       ...sub,
                       items: (sub.items || []).filter(filterItem),
-                    })).filter((sub: any) => sub.items.length > 0 || sub.name.toLowerCase().includes(q))
+                    })).filter((sub: any) => sub.items.length > 0 || menuMatch.name(sub.name))
                   : (category.subcategories || [])
                 if (isSearching && !categoryMatches && filteredItems.length === 0 && filteredSubcategories.length === 0) return null
                 return (
@@ -3394,7 +3408,7 @@ function ItemForm({
         const selectedItems = allItems.filter((i: any) => selectedIds.includes(String(i._id)))
         const available = allItems.filter((i: any) =>
           !selectedIds.includes(String(i._id)) &&
-          i.name.toLowerCase().includes(upsellSearch.toLowerCase())
+          matchesSearch([i.name], upsellSearch)
         )
         const toggleItem = (id: string) => {
           onChange({

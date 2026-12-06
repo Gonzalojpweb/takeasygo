@@ -1,3 +1,4 @@
+import { mongoSearchFilter } from '@/lib/search/server'
 import { NextRequest, NextResponse } from 'next/server'
 import { connectDB } from '@/lib/mongoose'
 import Tenant from '@/models/Tenant'
@@ -64,14 +65,10 @@ export async function GET(
     if (source && ['checkout', 'qr_scan', 'admin', 'manual_import'].includes(source)) {
       filter.source = source
     }
-    if (search.trim()) {
-      const re = new RegExp(escapeRegex(search.trim()), 'i')
-      filter.$or = [
-        { name: re },
-        { phone: re },
-        { email: re },
-      ]
-    }
+    // 06/12/2026: todas las palabras, sin tildes (lib/search/server). El filtro
+    // por comercio ya está en `filter`.
+    const textFilter = mongoSearchFilter(search, ['name', 'phone', 'email'])
+    if (textFilter) Object.assign(filter, textFilter)
 
     const sortDir = sortOrder === 'asc' ? 1 : -1
     const sort: Record<string, 1 | -1> = { [sortBy]: sortDir }

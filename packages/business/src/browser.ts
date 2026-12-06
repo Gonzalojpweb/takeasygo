@@ -224,3 +224,6 @@ export {
 export * from "./escpos"
 
 export { salonPrice, takeawayChannelPrice, businessChannelPrice, channelPrice, type ChannelPriced } from "./menu-price"
+
+// Búsqueda compartida (06/12/2026): mismo criterio en SaaS, menú, POS y Sync.
+export * from "./search"

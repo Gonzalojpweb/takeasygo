@@ -1,5 +1,6 @@
 'use client'
 
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useState, useEffect, useRef } from 'react'
 import {
   LayoutDashboard, ShoppingBag, UtensilsCrossed, Users, BarChart3,
@@ -985,12 +986,8 @@ export default function HelpCenter({ plan }: { plan: Plan }) {
   const visible = SECTIONS.filter(s => getVisibility(plan, s.id) !== 'hidden')
 
   // Filter visible sections by search query
-  const filtered = visible.filter(s =>
-    !query ||
-    s.label.toLowerCase().includes(query.toLowerCase()) ||
-    s.description.toLowerCase().includes(query.toLowerCase()) ||
-    s.features.some(f => f.title.toLowerCase().includes(query.toLowerCase()) || f.desc.toLowerCase().includes(query.toLowerCase()))
-  )
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const filtered = filterBySearch(visible, query, s => [s.label, { text: s.description, weight: 0.6 }, ...s.features.flatMap(f => [{ text: f.title, weight: 0.8 }, { text: f.desc, weight: 0.4 }])])
 
   // Track active section on scroll
   useEffect(() => {

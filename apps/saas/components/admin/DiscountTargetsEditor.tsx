@@ -1,5 +1,6 @@
 'use client'
 
+import { matchesSearch } from '@takeasygo/business/browser'
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { toPesos } from '@takeasygo/business/browser'
@@ -106,7 +107,8 @@ export default function DiscountTargetsEditor({ tenantSlug, locationId, location
   })
 
   const q = query.trim().toLowerCase()
-  const itemMatches = (it: MenuItem) => !q || it.name.toLowerCase().includes(q) || (it.variants ?? []).some(v => v.name.toLowerCase().includes(q))
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo sin coincidencias exactas).
+  const itemMatches = (it: MenuItem) => !q || matchesSearch([it.name, ...(it.variants ?? []).map(v => ({ text: v.name, weight: 0.8 }))], q)
   const promoLike = { type: 'discount', discountTargets: value }
 
   // Función (no componente): un componente definido acá adentro se remontaría

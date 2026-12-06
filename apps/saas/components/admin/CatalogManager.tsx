@@ -1,5 +1,6 @@
 'use client'
 
+import { searchItems } from '@takeasygo/business/browser'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Archive, Loader2, Package, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react'
@@ -174,10 +175,13 @@ export default function CatalogManager({ tenantSlug, locations, initialProducts 
   const [query, setQuery] = useState('')
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return products
-      .filter(p => (showArchived ? p.status === 'archived' : p.status !== 'archived'))
-      .filter(p => !q || [p.name, p.brand, p.model, p.category, ...p.variants.map(v => v.code), ...p.variants.map(v => v.barcode ?? '')].some(s => (s ?? '').toLowerCase().includes(q)))
+    // 06/12/2026: búsqueda compartida; código o código de barras exacto primero.
+    const shown = products.filter(p => (showArchived ? p.status === 'archived' : p.status !== 'archived'))
+    if (!query.trim()) return shown
+    return searchItems(shown, query, p => [
+      p.name, { text: p.brand, weight: 0.9 }, { text: p.model, weight: 0.9 }, { text: p.category, weight: 0.6 },
+      ...p.variants.flatMap(v => [{ text: v.code, code: true }, { text: v.barcode, code: true }]),
+    ])
   }, [products, showArchived, query])
 
   function setVariant(i: number, patch: Partial<VariantForm>) {

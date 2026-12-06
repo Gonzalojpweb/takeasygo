@@ -1,5 +1,6 @@
 'use client'
 
+import { filterBySearch } from '@takeasygo/business/browser'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
@@ -165,16 +166,22 @@ export default function LargeGroupEditor({ open, group, onChange, onClose, soldO
   const hasNoFamily = options.some(o => !o.section?.trim())
   const choices = useMemo(() => sectionChoices(families), [families])
 
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras y con errores de tipeo).
+  const matched = useMemo(
+    () => (q.trim() ? new Set(filterBySearch(indexed, q, ({ o }) => [o.name, { text: o.section, weight: 0.5 }])) : null),
+    [indexed, q],
+  )
   const filtered = useMemo(() => {
-    const nq = norm(q.trim())
-    return indexed.filter(({ o }) =>
-      (!nq || norm(o.name).includes(nq)) &&
+    return indexed.filter((entry) => {
+      const { o } = entry
+      return (!matched || matched.has(entry)) &&
       (fam === '__all' || (fam === '__none' ? !o.section?.trim() : o.section?.trim() === fam)) &&
       (tab === 'today' || state === 'all'
         || (state === 'sold' && isSold(o, soldSet))
         || (state === 'on' && !isSold(o, soldSet))
-        || (state === 'extra' && (parseFloat(o.extraPrice) || 0) > 0)))
-  }, [indexed, q, fam, state, tab, soldSet])
+        || (state === 'extra' && (parseFloat(o.extraPrice) || 0) > 0))
+    })
+  }, [indexed, matched, fam, state, tab, soldSet])
 
   const sections = useMemo(() => {
     if (az) return [['A–Z', [...filtered].sort((a, b) => a.o.name.localeCompare(b.o.name, 'es'))]] as Array<[string, typeof filtered]>

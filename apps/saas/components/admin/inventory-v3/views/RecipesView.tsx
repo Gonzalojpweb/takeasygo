@@ -8,6 +8,7 @@
 // (plato o variante que ya no está en el menú, R9) se muestran aparte.
 // ============================================================================
 
+import { searchPredicate } from '@takeasygo/business/browser'
 import { useState } from 'react'
 import { ChefHat, ChevronRight, CookingPot, PackageCheck, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import ProfitabilityView from './ProfitabilityView'
@@ -66,9 +67,11 @@ export default function RecipesView({ ctx }: { ctx: V3Context }) {
   const r = data.data!
 
   const q = query.trim().toLowerCase()
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const recipeMatch = searchPredicate(query, r.items.map((d) => [d.name, { text: d.categoryName, weight: 0.6 }]))
   const visible = r.items.filter(
     (d) =>
-      (!q || d.name.toLowerCase().includes(q) || d.categoryName.toLowerCase().includes(q)) &&
+      (!q || recipeMatch([d.name, { text: d.categoryName, weight: 0.6 }])) &&
       (filter === 'all' || (filter === 'pending' ? isPending(d) : !isPending(d))),
   )
   const pendingCount = r.items.filter(isPending).length

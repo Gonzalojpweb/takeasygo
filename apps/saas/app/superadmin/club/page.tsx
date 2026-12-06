@@ -1,5 +1,6 @@
 'use client'
 
+import { searchPredicate } from '@takeasygo/business/browser'
 import { useState, useEffect } from 'react'
 import { Users, Gift, Star, Store, ChevronRight, Search, Building2, Trophy, RefreshCw, Target, Filter, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -58,8 +59,10 @@ export default function GlobalClubPage() {
     }
   }
 
+  // 06/12/2026: búsqueda compartida (sin tildes, por palabras; errores de tipeo si nada coincide).
+  const clubMatch = searchPredicate(search, tenantStats.map(t => [t.tenantName, t.tenantSlug]))
   const filtered = tenantStats.filter(t => {
-    if (search && !t.tenantName.toLowerCase().includes(search.toLowerCase()) && !t.tenantSlug.toLowerCase().includes(search.toLowerCase())) return false
+    if (search && !clubMatch([t.tenantName, t.tenantSlug])) return false
     if (filterPlan && t.plan !== filterPlan) return false
     if (filterClubEnabled === 'enabled' && !t.clubEnabled) return false
     if (filterClubEnabled === 'disabled' && t.clubEnabled) return false

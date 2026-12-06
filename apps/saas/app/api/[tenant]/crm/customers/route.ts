@@ -1,3 +1,4 @@
+import { mongoSearchFilter } from '@/lib/search/server'
 import { connectDB } from '@/lib/mongoose'
 import { NextRequest, NextResponse } from 'next/server'
 import Tenant from '@/models/Tenant'
@@ -107,13 +108,15 @@ export async function GET(
       consumerFilter.phoneHash = { $in: cisPhoneHashes }
     }
 
+    // 06/12/2026: todas las palabras, sin tildes (lib/search/server). Un hash
+    // de teléfono pegado entero se busca exacto (antes se comparaba como texto
+    // dentro del hash, que nunca coincide). tenantIds ya filtra por comercio.
     if (search) {
-      consumerFilter.$or = [
-        { name: { $regex: escapeRegex(search), $options: 'i' } },
-        { phone: { $regex: escapeRegex(search), $options: 'i' } },
-        { email: { $regex: escapeRegex(search), $options: 'i' } },
-        { phoneHash: { $regex: escapeRegex(search), $options: 'i' } },
-      ]
+      if (/^[0-9a-f]{64}$/i.test(search.trim())) consumerFilter.phoneHash = search.trim().toLowerCase()
+      else {
+        const textFilter = mongoSearchFilter(search, ['name', 'phone', 'email'])
+        if (textFilter) Object.assign(consumerFilter, textFilter)
+      }
     }
 
     // Filtros de comportamiento (compras y ticket promedio)
