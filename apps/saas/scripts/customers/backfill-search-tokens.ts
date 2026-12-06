@@ -39,7 +39,7 @@ async function main() {
 
   const total = await Consumer.countDocuments({})
   const missing = await Consumer.countDocuments({ $or: [{ searchTokens: { $exists: false } }, { searchTokens: { $size: 0 } }] })
-  const plain = await Consumer.countDocuments({ nameSearchToken: { $nin: [null, ''] } })
+  const plain = await Consumer.collection.countDocuments({ nameSearchToken: { $nin: [null, ''] } })
   console.log(`Clientes: ${total} · sin huellas: ${missing} · con nombre en claro (nameSearchToken): ${plain}`)
   if (!APPLY) {
     console.log('Simulación: no se escribió nada.')
@@ -56,7 +56,6 @@ async function main() {
       const tokens = customerSearchTokens({ name: safeDecrypt(d.name ?? ''), phone: safeDecrypt(d.phone ?? ''), email: safeDecrypt(d.email ?? '') })
       const update: Record<string, unknown> = {}
       if (tokens.length) update.$addToSet = { searchTokens: { $each: tokens } }
-      if (CLEAR_PLAIN && d.nameSearchToken) update.$set = { nameSearchToken: '' }
       return Object.keys(update).length ? { updateOne: { filter: { _id: d._id }, update } } : null
     }).filter(Boolean) as mongoose.AnyBulkWriteOperation[]
     if (ops.length) await Consumer.bulkWrite(ops, { ordered: false })
@@ -64,6 +63,19 @@ async function main() {
     lastId = docs[docs.length - 1]._id
     console.log(`  ${done}/${total}`)
   }
+  // Nombre en claro heredado del POS: directo sobre la colección. El modelo del
+  // SaaS no declara nameSearchToken y Mongoose (strict) descartaba el $set en
+  // silencio (06/12/2026: la primera corrida dejó los 66). Solo en clientes que
+  // ya tienen huellas, para no quitarle al POS la única forma de encontrarlos.
+  if (CLEAR_PLAIN) {
+    const r = await Consumer.collection.updateMany(
+      { nameSearchToken: { $nin: [null, ''] }, 'searchTokens.0': { $exists: true } },
+      { $set: { nameSearchToken: '' } },
+    )
+    console.log(`Nombres en claro borrados: ${r.modifiedCount}`)
+  }
+  const plainLeft = await Consumer.collection.countDocuments({ nameSearchToken: { $nin: [null, ''] } })
+  if (CLEAR_PLAIN) console.log(`Quedan con nombre en claro: ${plainLeft}`)
   const stillMissing = await Consumer.countDocuments({ $or: [{ searchTokens: { $exists: false } }, { searchTokens: { $size: 0 } }] })
   console.log(`Listo. Sin huellas (sin nombre, teléfono ni email legibles): ${stillMissing}`)
 }
