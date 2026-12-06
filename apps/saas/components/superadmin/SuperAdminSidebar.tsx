@@ -39,6 +39,7 @@ import {
   FileText,
   MousePointerClick,
   Handshake,
+  MapPinned,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -111,6 +112,7 @@ export default function SuperAdminSidebar() {
       section: 'Red',
       items: [
         { href: '/superadmin/red', label: 'Red', icon: Globe },
+        { href: '/superadmin/mapa-ciudad', label: 'Mapa de la ciudad', icon: MapPinned },
         { href: '/superadmin/red-beneficios', label: 'Red de beneficios', icon: Handshake },
         { href: '/superadmin/directory', label: 'Directorio', icon: BookMarked },
         { href: '/superadmin/salud', label: 'Salud de Red', icon: HeartPulse },
