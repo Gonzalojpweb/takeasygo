@@ -584,7 +584,7 @@
     ],
     "operationId": "post_api_v1_customers",
     "summary": "Crear un nuevo cliente desde el POS",
-    "description": "Crear un nuevo cliente desde el POS.\n\n/api/v1/customers — Búsqueda y perfil de clientes para el ROS\nEl ROS busca clientes al crear órdenes. El Sync Layer:\n1. Busca por phoneHash o nameSearchToken en MongoDB (sin descifrar)\n2. Descifra solo los resultados filtrados vía /internal/decrypt del SaaS\n3. Aplica feature gate según el plan del tenant\n\n── Types ────────────────────────────────────────────────────────────────────\n\nFuente: `apps/sync/src/routes/customers.ts`",
+    "description": "Crear un nuevo cliente desde el POS.\n\n/api/v1/customers — Búsqueda y perfil de clientes para el ROS\nEl ROS busca clientes al crear órdenes. El Sync Layer:\n1. Busca por phoneHash o por el índice ciego (searchTokens: huellas HMAC\n   que calcula el SaaS) en MongoDB, sin descifrar. nameSearchToken (nombre\n   en claro) queda solo como respaldo de registros viejos sin huellas.\n2. Descifra solo los resultados filtrados vía /internal/decrypt del SaaS\n3. Aplica feature gate según el plan del tenant\n\n── Types ────────────────────────────────────────────────────────────────────\n\nFuente: `apps/sync/src/routes/customers.ts`",
     "responses": {
      "200": {
       "description": "OK",
@@ -651,7 +651,7 @@
     ],
     "operationId": "get_api_v1_customers_search",
     "summary": "Búsqueda de clientes para el ROS",
-    "description": "Búsqueda de clientes para el ROS.\nQuery params: ?q=<nombre o teléfono> | ?phone=<teléfono exacto>\n\n/api/v1/customers — Búsqueda y perfil de clientes para el ROS\nEl ROS busca clientes al crear órdenes. El Sync Layer:\n1. Busca por phoneHash o nameSearchToken en MongoDB (sin descifrar)\n2. Descifra solo los resultados filtrados vía /internal/decrypt del SaaS\n3. Aplica feature gate según el plan del tenant\n\n── Types ────────────────────────────────────────────────────────────────────\n\nFuente: `apps/sync/src/routes/customers.ts`",
+    "description": "Búsqueda de clientes para el ROS.\nQuery params: ?q=<nombre o teléfono> | ?phone=<teléfono exacto>\n\n/api/v1/customers — Búsqueda y perfil de clientes para el ROS\nEl ROS busca clientes al crear órdenes. El Sync Layer:\n1. Busca por phoneHash o por el índice ciego (searchTokens: huellas HMAC\n   que calcula el SaaS) en MongoDB, sin descifrar. nameSearchToken (nombre\n   en claro) queda solo como respaldo de registros viejos sin huellas.\n2. Descifra solo los resultados filtrados vía /internal/decrypt del SaaS\n3. Aplica feature gate según el plan del tenant\n\n── Types ────────────────────────────────────────────────────────────────────\n\nFuente: `apps/sync/src/routes/customers.ts`",
     "responses": {
      "200": {
       "description": "OK",
@@ -708,7 +708,7 @@
     ],
     "operationId": "put_api_v1_customers_customerId",
     "summary": "Actualizar un cliente existente desde el POS",
-    "description": "Actualizar un cliente existente desde el POS.\n\n/api/v1/customers — Búsqueda y perfil de clientes para el ROS\nEl ROS busca clientes al crear órdenes. El Sync Layer:\n1. Busca por phoneHash o nameSearchToken en MongoDB (sin descifrar)\n2. Descifra solo los resultados filtrados vía /internal/decrypt del SaaS\n3. Aplica feature gate según el plan del tenant\n\n── Types ────────────────────────────────────────────────────────────────────\n\nFuente: `apps/sync/src/routes/customers.ts`",
+    "description": "Actualizar un cliente existente desde el POS.\n\n/api/v1/customers — Búsqueda y perfil de clientes para el ROS\nEl ROS busca clientes al crear órdenes. El Sync Layer:\n1. Busca por phoneHash o por el índice ciego (searchTokens: huellas HMAC\n   que calcula el SaaS) en MongoDB, sin descifrar. nameSearchToken (nombre\n   en claro) queda solo como respaldo de registros viejos sin huellas.\n2. Descifra solo los resultados filtrados vía /internal/decrypt del SaaS\n3. Aplica feature gate según el plan del tenant\n\n── Types ────────────────────────────────────────────────────────────────────\n\nFuente: `apps/sync/src/routes/customers.ts`",
     "parameters": [
      {
       "name": "customerId",
@@ -785,7 +785,7 @@
     ],
     "operationId": "get_api_v1_customers_customerId_orders",
     "summary": "Historial de órdenes de un cliente (solo premium)",
-    "description": "Historial de órdenes de un cliente (solo premium).\n\n/api/v1/customers — Búsqueda y perfil de clientes para el ROS\nEl ROS busca clientes al crear órdenes. El Sync Layer:\n1. Busca por phoneHash o nameSearchToken en MongoDB (sin descifrar)\n2. Descifra solo los resultados filtrados vía /internal/decrypt del SaaS\n3. Aplica feature gate según el plan del tenant\n\n── Types ────────────────────────────────────────────────────────────────────\n\nFuente: `apps/sync/src/routes/customers.ts`",
+    "description": "Historial de órdenes de un cliente (solo premium).\n\n/api/v1/customers — Búsqueda y perfil de clientes para el ROS\nEl ROS busca clientes al crear órdenes. El Sync Layer:\n1. Busca por phoneHash o por el índice ciego (searchTokens: huellas HMAC\n   que calcula el SaaS) en MongoDB, sin descifrar. nameSearchToken (nombre\n   en claro) queda solo como respaldo de registros viejos sin huellas.\n2. Descifra solo los resultados filtrados vía /internal/decrypt del SaaS\n3. Aplica feature gate según el plan del tenant\n\n── Types ────────────────────────────────────────────────────────────────────\n\nFuente: `apps/sync/src/routes/customers.ts`",
     "parameters": [
      {
       "name": "customerId",

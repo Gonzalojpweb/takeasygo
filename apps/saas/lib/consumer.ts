@@ -1,4 +1,5 @@
 import { encrypt, hashEmail } from '@/lib/crypto'
+import { customerSearchTokens } from '@/lib/search/blind-index'
 import Consumer, { type IConsumer, type ConsumerSource } from '@/models/Consumer'
 import type { Types } from 'mongoose'
 
@@ -42,7 +43,9 @@ export async function upsertConsumerFromOrder(data: OrderConsumerData): Promise<
 
   const update: Record<string, any> = {
     $set: setFields,
-    $addToSet: { tenantIds: tenantId },
+    // 06/12/2026: huellas del índice ciego (se suman: un cliente se puede
+    // buscar por cualquier nombre con el que pidió). Sin datos en claro.
+    $addToSet: { tenantIds: tenantId, searchTokens: { $each: customerSearchTokens({ name, phone, email }) } },
     $inc: { totalOrders: 1, totalSpent: total },
     $min: { firstOrderAt: createdAt },
     $max: { lastOrderAt: createdAt },
@@ -95,7 +98,7 @@ export async function upsertConsumerFromLoyaltyMember(data: {
 
   const update: Record<string, any> = {
     $set: setFields,
-    $addToSet: { tenantIds: tenantId },
+    $addToSet: { tenantIds: tenantId, searchTokens: { $each: customerSearchTokens({ name, phone, email }) } },
   }
 
   try {

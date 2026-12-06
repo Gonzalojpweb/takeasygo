@@ -2,7 +2,9 @@
 // /api/v1/customers — Búsqueda y perfil de clientes para el ROS
 // ─────────────────────────────────────────────────────────────────────────────
 // El ROS busca clientes al crear órdenes. El Sync Layer:
-// 1. Busca por phoneHash o nameSearchToken en MongoDB (sin descifrar)
+// 1. Busca por phoneHash o por el índice ciego (searchTokens: huellas HMAC
+//    que calcula el SaaS) en MongoDB, sin descifrar. nameSearchToken (nombre
+//    en claro) queda solo como respaldo de registros viejos sin huellas.
 // 2. Descifra solo los resultados filtrados vía /internal/decrypt del SaaS
 // 3. Aplica feature gate según el plan del tenant
 
@@ -10,7 +12,7 @@ import { Router, type Request, type Response } from "express"
 import { ConsumerModel } from "@takeasygo/db"
 import { TenantModel } from "@takeasygo/db"
 import { canAccess, normalizeForSearch, escapeRegex, type Plan } from "@takeasygo/business"
-import { decryptNames, encryptFields } from "../services/internal-api"
+import { customerQueryTokens, customerSearchTokens, decryptNames, encryptFields } from "../services/internal-api"
 import crypto from "crypto"
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -116,7 +118,21 @@ export function customersRouter(): Router {
             .lean()
         }
 
-        // Also search by nameSearchToken (regex)
+        // Índice ciego (06/12/2026): nombre, final del teléfono o email, sin
+        // datos en claro. Si el SaaS no responde, sigue con el respaldo.
+        if (consumers.length === 0) {
+          const tokens = await customerQueryTokens(q).catch((err) => {
+            console.warn("[customers] search-tokens no disponible:", (err as Error)?.message)
+            return [] as string[]
+          })
+          if (tokens.length > 0) {
+            consumers = await ConsumerModel.find({ tenantIds: tenantId, searchTokens: { $all: tokens } })
+              .limit(20)
+              .lean()
+          }
+        }
+
+        // Respaldo: registros viejos con nameSearchToken (nombre en claro)
         if (consumers.length === 0) {
           const normalizedQ = normalizeForSearch(q)
           consumers = await ConsumerModel.find({
@@ -317,7 +333,9 @@ export function customersRouter(): Router {
         phone: encryptedPhone,
         email: encryptedEmail,
         phoneHash,
-        nameSearchToken: normalizeForSearch(name),
+        // 06/12/2026: ya no se guarda el nombre en claro; huellas del índice ciego.
+        // Si el SaaS no responde, el cliente se crea igual (el respaldo lo completa).
+        searchTokens: await customerSearchTokens({ name: name.trim(), phone: phone?.trim(), email: email?.trim() }).catch(() => [] as string[]),
         tenantIds: [tenantId],
         totalOrders: 0,
         totalSpent: 0,
@@ -390,7 +408,8 @@ export function customersRouter(): Router {
 
       if (name && typeof name === "string" && name.trim()) {
         update.name = encrypted[idx++] || ""
-        update.nameSearchToken = normalizeForSearch(name)
+        // 06/12/2026: se borra el nombre en claro heredado; las huellas van abajo.
+        update.nameSearchToken = ""
       }
       if (phone && typeof phone === "string") {
         update.phone = encrypted[idx++] || ""
@@ -403,7 +422,15 @@ export function customersRouter(): Router {
         update.email = encrypted[idx++] || ""
       }
 
-      await ConsumerModel.updateOne({ _id: consumer._id }, { $set: update })
+      const newTokens = await customerSearchTokens({
+        name: typeof name === "string" ? name.trim() : undefined,
+        phone: typeof phone === "string" ? phone.trim() : undefined,
+        email: typeof email === "string" ? email.trim() : undefined,
+      }).catch(() => [] as string[])
+      await ConsumerModel.updateOne(
+        { _id: consumer._id },
+        newTokens.length ? { $set: update, $addToSet: { searchTokens: { $each: newTokens } } } : { $set: update },
+      )
 
       return res.json({
         customerId: consumer.customerId,

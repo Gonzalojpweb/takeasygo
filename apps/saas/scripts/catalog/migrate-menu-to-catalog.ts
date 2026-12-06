@@ -28,6 +28,10 @@ import { getVertical } from '@/lib/verticals'
 import { migrateMenuToCatalog } from '@/lib/catalog/import-menu'
 import { logAudit } from '@/lib/audit'
 
+// La simulación solo lee: Mongoose no crea índices al conectarse (los crea
+// la app al desplegar, o este script con --apply cuando corresponde).
+mongoose.set('autoIndex', false)
+
 const APPLY = process.argv.includes('--apply')
 const FORCE = process.argv.includes('--force')
 const TENANT_SLUG = process.argv.find(a => a.startsWith('--tenant='))?.split('=')[1]?.trim()

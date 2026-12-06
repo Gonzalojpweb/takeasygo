@@ -1,4 +1,5 @@
 import { mongoSearchFilter } from '@/lib/search/server'
+import { customerTokenFilter } from '@/lib/search/blind-index'
 import { connectDB } from '@/lib/mongoose'
 import { NextRequest, NextResponse } from 'next/server'
 import Tenant from '@/models/Tenant'
@@ -114,8 +115,12 @@ export async function GET(
     if (search) {
       if (/^[0-9a-f]{64}$/i.test(search.trim())) consumerFilter.phoneHash = search.trim().toLowerCase()
       else {
+        // Índice ciego (nombre/teléfono/email cifrados) O texto en claro de
+        // registros viejos que todavía no tienen huellas.
+        const tokenFilter = customerTokenFilter(search)
         const textFilter = mongoSearchFilter(search, ['name', 'phone', 'email'])
-        if (textFilter) Object.assign(consumerFilter, textFilter)
+        const any = [tokenFilter, textFilter].filter(Boolean)
+        if (any.length) consumerFilter.$or = any
       }
     }
 

@@ -111,3 +111,40 @@ export async function encryptField(
   const { encrypted } = await encryptFields([{ field, value }])
   return encrypted[0] ?? ""
 }
+
+// ── Índice ciego de clientes (06/12/2026) ─────────────────────────────────────
+// Huellas HMAC para buscar clientes con nombre/teléfono/email cifrados, sin
+// datos en claro. Las calcula el SaaS (única que tiene la clave), igual que
+// encrypt/decrypt. Ver apps/saas/lib/search/blind-index.ts.
+
+async function postSearchTokens<T>(body: unknown): Promise<T> {
+  if (!config.internalApiSecret) {
+    throw new Error("INTERNAL_API_SECRET not configured")
+  }
+  const response = await fetch(`${config.saasBaseUrl}/api/internal/search-tokens`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${config.internalApiSecret}`,
+      "X-Caller-Id": "sync-layer",
+    },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const text = await response.text()
+    throw new Error(`Internal search-tokens failed (${response.status}): ${text}`)
+  }
+  return response.json() as Promise<T>
+}
+
+/** Huellas para guardar junto a un cliente. */
+export async function customerSearchTokens(data: { name?: string; phone?: string; email?: string }): Promise<string[]> {
+  const { tokens } = await postSearchTokens<{ tokens: string[][] }>({ customers: [data] })
+  return tokens[0] ?? []
+}
+
+/** Huellas de lo escrito en el buscador (el cliente tiene que tenerlas todas). */
+export async function customerQueryTokens(query: string): Promise<string[]> {
+  const { tokens } = await postSearchTokens<{ tokens: string[] }>({ query })
+  return tokens
+}

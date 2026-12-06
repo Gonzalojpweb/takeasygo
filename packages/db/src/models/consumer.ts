@@ -12,7 +12,10 @@ export interface ConsumerDocument extends Document {
   phone: string         // encriptado
   phoneHash: string
   emailHash: string
-  nameSearchToken: string  // en claro — hash de búsqueda, no dato sensible
+  /** LEGADO: nombre normalizado EN CLARO (no es un hash). Reemplazado por searchTokens (06/12/2026). */
+  nameSearchToken: string
+  /** Índice ciego (huellas HMAC calculadas por el SaaS): buscar sin datos en claro. */
+  searchTokens?: string[]
   tenantIds: mongoose.Types.ObjectId[]
   totalOrders: number
   /** Total gastado en centavos. @storedAs cents */
@@ -36,6 +39,7 @@ export const ConsumerSchema = new Schema<ConsumerDocument>(
     phoneHash: { type: String, default: null },
     emailHash: { type: String, default: "" },
     nameSearchToken: { type: String, default: "" },
+    searchTokens: { type: [String], default: undefined },
     tenantIds: [{ type: Schema.Types.ObjectId, ref: "Tenant" }],
     totalOrders: { type: Number, default: 0 },
     totalSpent: { type: Number, default: 0 },
