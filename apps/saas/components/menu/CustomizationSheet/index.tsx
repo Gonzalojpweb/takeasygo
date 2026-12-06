@@ -1,6 +1,8 @@
 'use client'
 
-import { channelPrice } from '@takeasygo/business/browser'
+import { channelPrice, toPesos } from '@takeasygo/business/browser'
+import { Package, Sparkles, UtensilsCrossed } from 'lucide-react'
+import { cloudinaryUrl } from '@/lib/utils'
 import { cartMenuDiscountFor } from '@/lib/menu-discounts'
 import { useState, useMemo, useEffect } from 'react'
 import { trackDishViewed } from '@/lib/track'
@@ -64,6 +66,25 @@ interface Props {
   halfPricing?: HalfAndHalfPricing | string | null
   /** 03/12/2026: regla de puntos del club; con ella el pie muestra «Ganá hasta X puntos». */
   pointsConfig?: PointsConfigLike | null
+  /**
+   * Tienda (05/12/2026): ficha de producto arriba (foto grande, marca, nombre,
+   * descripción completa y precio) y textos de la plantilla. Ausente = la hoja
+   * de personalización de siempre.
+   */
+  productView?: ProductView | null
+}
+
+export interface ProductView {
+  /** Título de la ficha técnica («Características», «Especificaciones», «Condiciones»). */
+  specsTitle: string
+  /** Texto del botón de confirmar («Agregar al carrito», «Contratar»). */
+  confirmLabel: string
+  /** Ícono cuando no hay foto. */
+  fallbackIcon: 'dish' | 'product' | 'service'
+  /** Precio que se muestra en la ficha (centavos; el menor si hay variantes). */
+  price: number
+  /** «Desde» delante del precio (variantes con distintos precios). */
+  fromPrice: boolean
 }
 
 function computeActiveGroups(
@@ -125,6 +146,7 @@ export default function CustomizationSheet({
   halfPriceItems = [],
   halfPricing: halfPricingProp,
   pointsConfig = null,
+  productView = null,
 }: Props) {
   const halfPricing = normalizeHalfPricing(halfPricingProp)
   /** Lo que aporta cada sabor según la regla (la más cara, promedio o suma de medias). */
@@ -517,21 +539,23 @@ export default function CustomizationSheet({
       <div className="absolute inset-0 bg-black/70" onClick={onClose} />
 
       <div
-        className="absolute bottom-0 left-0 right-0 max-h-[85vh] rounded-t-3xl overflow-hidden flex flex-col"
+        className={`absolute bottom-0 left-0 right-0 ${productView ? 'max-h-[92vh]' : 'max-h-[85vh]'} rounded-t-3xl overflow-hidden flex flex-col`}
         style={{ backgroundColor: bgColor }}
       >
         {/* Compact header */}
         <SheetHeader
           name={item.name}
-          description={item.description}
-          imageUrl={item.imageUrl}
+          description={productView ? undefined : item.description}
+          imageUrl={productView ? undefined : item.imageUrl}
           onClose={onClose}
         />
 
         {/* Scrollable content */}
         <div className="flex-1 overflow-y-auto overscroll-none px-4 pt-4 pb-4 space-y-6">
+          {/* Tienda (05/12/2026): ficha de producto */}
+          {productView && <ProductHero item={item} view={productView} primaryColor={primaryColor} />}
           {/* Multi-rubro (etapa 2): ficha del producto del catálogo comercial */}
-          <CatalogSpecs item={item} primaryColor={primaryColor} />
+          <CatalogSpecs item={item} primaryColor={primaryColor} title={productView?.specsTitle} />
           {/* Variants */}
           {hasVariants && (
             <VariantPills
@@ -601,14 +625,43 @@ export default function CustomizationSheet({
           hasSelectedVariant={selectedVariant != null}
           onQuantityChange={setQuantity}
           onConfirm={handleConfirm}
+          confirmLabel={productView?.confirmLabel}
+          pickVariantLabel={productView ? 'Elegí una opción' : undefined}
         />
       </div>
     </div>
   )
 }
 
+/** Tienda: foto grande (entera, sobre blanco), marca, nombre, precio y descripción completa. */
+function ProductHero({ item, view, primaryColor }: { item: any; view: ProductView; primaryColor: string }) {
+  const brand = item?.catalogLink?.brand ? String(item.catalogLink.brand) : ''
+  const Icon = view.fallbackIcon === 'service' ? Sparkles : view.fallbackIcon === 'product' ? Package : UtensilsCrossed
+  return (
+    <section className="-mx-4 -mt-4">
+      <div className="relative flex aspect-square max-h-[42vh] w-full items-center justify-center overflow-hidden" style={{ backgroundColor: '#ffffff' }}>
+        {item.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={cloudinaryUrl(item.imageUrl, { w: 900 })} alt={item.name} className="h-full w-full object-contain p-3" />
+        ) : (
+          <Icon size={56} style={{ color: primaryColor + '55' }} aria-hidden />
+        )}
+      </div>
+      <div className="px-4 pt-4">
+        {brand && <p className="mb-1 text-[11px] font-bold uppercase tracking-wider opacity-60">{brand}</p>}
+        <h3 className="text-lg font-bold leading-snug">{item.name}</h3>
+        <p className="mt-1 flex items-baseline gap-1">
+          {view.fromPrice && <span className="text-xs opacity-60">Desde</span>}
+          <span className="text-xl font-black" style={{ color: primaryColor }}>${toPesos(view.price).toLocaleString('es-AR')}</span>
+        </p>
+        {item.description && <p className="mt-3 whitespace-pre-line text-sm leading-relaxed opacity-80">{item.description}</p>}
+      </div>
+    </section>
+  )
+}
+
 /** Ficha técnica de un producto del catálogo comercial (marca, modelo, especificaciones). */
-function CatalogSpecs({ item, primaryColor }: { item: any; primaryColor: string }) {
+function CatalogSpecs({ item, primaryColor, title: titleOverride }: { item: any; primaryColor: string; title?: string }) {
   const link = item?.catalogLink
   if (!link?.productId) return null
   const rows: Array<{ name: string; value: string }> = [
@@ -619,7 +672,7 @@ function CatalogSpecs({ item, primaryColor }: { item: any; primaryColor: string 
       .map(s => ({ name: String(s.name), value: String(s.value) })),
   ]
   if (rows.length === 0) return null
-  const title = link.kind === 'service' ? 'Condiciones' : 'Características'
+  const title = link.kind === 'service' ? 'Condiciones' : (titleOverride ?? 'Características')
   return (
     <section>
       <h3 className="mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: primaryColor }}>{title}</h3>

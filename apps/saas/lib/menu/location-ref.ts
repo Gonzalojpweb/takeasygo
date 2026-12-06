@@ -37,10 +37,28 @@ export function locationPathSegment(location: { slug?: string | null; _id?: unkn
 export function menuHref(
   tenantSlug: string,
   location: { slug?: string | null; _id?: unknown; id?: unknown },
-  subpath = ''
+  subpath = '',
+  /**
+   * Tienda (05/12/2026): /<comercio>/tienda/... para los comercios con la
+   * experiencia de tienda (lib/storefront/templates → storefrontBaseFor).
+   * proxy.ts sirve /tienda con las mismas páginas que /menu; /menu sigue
+   * funcionando siempre (QR impresos).
+   */
+  base: 'menu' | 'tienda' = 'menu'
 ): string {
   const rest = subpath ? `/${subpath.replace(/^\/+/, '')}` : ''
-  return `/${tenantSlug}/menu/${locationPathSegment(location)}${rest}`
+  return `/${tenantSlug}/${base}/${locationPathSegment(location)}${rest}`
+}
+
+/**
+ * /<comercio>/tienda[/...] → /<comercio>/menu[/...] (mismas páginas). null si
+ * la dirección no es de la tienda. Puro: lo usa proxy.ts.
+ */
+export function tiendaToMenuPath(pathname: string): string | null {
+  const parts = pathname.split('/')
+  // ['', comercio, 'tienda', ...resto]
+  if (parts.length < 3 || !parts[1] || parts[2] !== 'tienda') return null
+  return ['', parts[1], 'menu', ...parts.slice(3)].join('/')
 }
 
 /**
@@ -58,7 +76,8 @@ export function menuHref(
  */
 export function qrPromoMenuPath(pathname: string): { show: boolean; locationRef: string } {
   const parts = pathname.split('/').filter(Boolean)
-  if (parts[1] !== 'menu') return { show: false, locationRef: '' }
+  // Tienda (05/12/2026): /<comercio>/tienda/... es la misma página que /menu.
+  if (parts[1] !== 'menu' && parts[1] !== 'tienda') return { show: false, locationRef: '' }
   const locationRef = parts[2] ?? ''
   const show = parts.length === 2 || parts.length === 3 || (parts.length === 4 && parts[3] === 'takeaway')
   return { show, locationRef }

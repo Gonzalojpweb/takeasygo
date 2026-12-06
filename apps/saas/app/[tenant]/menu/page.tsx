@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 import { isTenantPubliclyOperational } from '@/lib/tenant-gates'
 import { locationPathSegment } from '@/lib/menu/location-ref'
 import LocationPicker from '@/components/menu/LocationPicker'
+import { storefrontBaseFor } from '@/lib/storefront/templates'
 import LocationMenuPage from './[locationId]/page'
 
 // ============================================================================
@@ -46,6 +47,7 @@ export default async function MenuIndexPage({
   }
   return (
     <LocationPicker
+      base={storefrontBaseFor(tenant as never)}
       tenantSlug={tenantSlug}
       tenantName={tenant.name || tenantSlug}
       query={qs.toString()}

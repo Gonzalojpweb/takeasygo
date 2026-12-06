@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils'
 import type { Plan } from '@/lib/plans'
 import { PLAN_LABELS, PLAN_COLORS } from '@/lib/plans'
 import OnboardingChecklist from '@/components/admin/OnboardingChecklist'
+import { storefrontBaseFor } from '@/lib/storefront/templates'
+import { getVertical } from '@/lib/verticals'
 import Link from 'next/link'
 
 // Widgets del dashboard: reciben el /summary prefetcheado y siguen al selector de sede
@@ -80,7 +82,7 @@ export default async function AdminDashboard() {
   // Minimal query: only plan, logo, and userName needed for layout
   await connectDB()
   const tenant = await Tenant.findOne({ slug: tenantSlug, isActive: true })
-    .select('plan branding.logoUrl onboarding features.posEnabled')
+    .select('plan branding.logoUrl onboarding features.posEnabled vertical storefrontTemplate flags')
     .lean<{
       _id: Types.ObjectId
       plan: Plan
@@ -145,6 +147,8 @@ export default async function AdminDashboard() {
         tenantId={tenant._id}
         tenantSlug={tenantSlug!}
         logoUrl={tenant.branding?.logoUrl ?? ''}
+        storeBase={storefrontBaseFor(tenant as never)}
+        gastronomic={getVertical((tenant as { vertical?: string | null }).vertical).gastronomic}
       />
 
       {/* Welcome Banner */}

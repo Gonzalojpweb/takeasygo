@@ -6,7 +6,7 @@ import { isTenantPubliclyOperational } from '@/lib/tenant-gates'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import {
-  ArrowUpRight, Building2, CalendarDays, Instagram, MapPin, ShoppingBag, Star, UtensilsCrossed,
+  ArrowUpRight, Building2, CalendarDays, Instagram, LayoutGrid, MapPin, ShoppingBag, Star, UtensilsCrossed,
 } from 'lucide-react'
 import PoweredByTakeasy from '@/components/PoweredByTakeasy'
 import MenuWithExploreNav from '@/components/menu/MenuWithExploreNav'
@@ -16,7 +16,7 @@ import ReturningCustomerBanner from '@/components/menu/ReturningCustomerBanner'
 import MenuOpenTracker from '@/components/menu/MenuOpenTracker'
 import { locationPathSegment, locationRefFilter } from '@/lib/menu/location-ref'
 import { hasModule } from '@/lib/verticals'
-import { storefrontPresetFor } from '@/lib/storefront/templates'
+import { storefrontPresetFor, storefrontBaseFor } from '@/lib/storefront/templates'
 
 export const revalidate = 300
 
@@ -93,6 +93,8 @@ export default async function MenuSelectorPage({ params }: Props) {
   const businessEnabled = tenant.business?.enabled === true
   // Multi-rubro (etapa 2): textos de la portada según la plantilla comercial.
   const storefront = storefrontPresetFor(tenant)
+  // Tienda (05/12/2026): los botones llevan a /<comercio>/tienda/... (mismas páginas).
+  const storeBase = storefrontBaseFor(tenant)
 
   // Show reservations button if tenant module is enabled and location hasn't explicitly disabled it
   const reservationsEnabled =
@@ -114,7 +116,7 @@ export default async function MenuSelectorPage({ params }: Props) {
   if (modes.includes('takeaway')) {
     actions.push({
       key: 'takeaway',
-      href: `/${tenantSlug}/menu/${locationSegment}/takeaway`,
+      href: `/${tenantSlug}/${storeBase}/${locationSegment}/takeaway`,
       icon: ShoppingBag,
       title: storefront.orderTitle,
       subtitle: orderSubtitle,
@@ -132,8 +134,8 @@ export default async function MenuSelectorPage({ params }: Props) {
   if (modes.includes('dine-in')) {
     actions.push({
       key: 'dine-in',
-      href: `/${tenantSlug}/menu/${locationSegment}/dine-in`,
-      icon: UtensilsCrossed,
+      href: `/${tenantSlug}/${storeBase}/${locationSegment}/dine-in`,
+      icon: storeBase === 'tienda' ? LayoutGrid : UtensilsCrossed,
       title: storefront.browseTitle,
       subtitle: storefront.browseSubtitle,
     })
@@ -141,7 +143,7 @@ export default async function MenuSelectorPage({ params }: Props) {
   if (businessEnabled) {
     actions.push({
       key: 'business',
-      href: `/${tenantSlug}/menu/${locationSegment}/business`,
+      href: `/${tenantSlug}/${storeBase}/${locationSegment}/business`,
       icon: Building2,
       title: 'Business',
       subtitle: 'Pedidos para empresas',

@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils'
 
 interface QrPromoConfigProps {
   tenantSlug: string
+  /** Tienda (05/12/2026): QR a /tienda en los comercios con tienda. */
+  storeBase?: 'menu' | 'tienda'
 }
 
 interface QrPromoItem {
@@ -90,7 +92,7 @@ function getPromoStatus(promo: QrPromoItem): { label: string; color: string } {
   return { label: 'Activa', color: 'text-green-600' }
 }
 
-export default function QrPromoConfig({ tenantSlug }: QrPromoConfigProps) {
+export default function QrPromoConfig({ tenantSlug, storeBase = 'menu' }: QrPromoConfigProps) {
   const [promos, setPromos] = useState<QrPromoItem[]>([])
   const [globalPromos, setGlobalPromos] = useState<QrPromoItem[]>([])
   const [locations, setLocations] = useState<LocationOption[]>([])
@@ -138,7 +140,7 @@ export default function QrPromoConfig({ tenantSlug }: QrPromoConfigProps) {
     // QR nuevos con el nombre de la sede (los viejos con el código siguen andando).
     const loc = locations.find((l) => l._id === promo.locationId)
     const id = loc ? locationPathSegment(loc) : promo.locationId || '{locationId}'
-    return `${baseUrl}/${tenantSlug}/menu/${id}?source=qr&promo=${promo.slug}`
+    return `${baseUrl}/${tenantSlug}/${storeBase}/${id}?source=qr&promo=${promo.slug}`
   }
 
   const handleCreate = async () => {

@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils'
 interface UrlGeneratorPanelProps {
   tenantSlug: string
   tenantName: string
+  /** Tienda (05/12/2026): links a /tienda en los comercios con tienda. */
+  storeBase?: 'menu' | 'tienda'
 }
 
 const SOURCES = [
@@ -28,17 +30,17 @@ const QR_LOCATIONS = [
   { id: 'qr-takeaway', name: 'Zona Takeaway', promo: 'takeaway' },
 ]
 
-export default function UrlGeneratorPanel({ tenantSlug, tenantName }: UrlGeneratorPanelProps) {
+export default function UrlGeneratorPanel({ tenantSlug, tenantName, storeBase = 'menu' }: UrlGeneratorPanelProps) {
   const [copied, setCopied] = useState<string | null>(null)
   const [showAllQr, setShowAllQr] = useState(false)
 
-  const [baseUrl, setBaseUrl] = useState(`https://takeasygo.com/${tenantSlug}/menu`)
+  const [baseUrl, setBaseUrl] = useState(`https://takeasygo.com/${tenantSlug}/${storeBase}`)
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      setBaseUrl(`${window.location.origin}/${tenantSlug}/menu`)
+      setBaseUrl(`${window.location.origin}/${tenantSlug}/${storeBase}`)
     }
-  }, [tenantSlug])
+  }, [tenantSlug, storeBase])
 
   const generateUrl = (source: string, label?: string, promo?: string) => {
     let url = `${baseUrl}?source=${source}`

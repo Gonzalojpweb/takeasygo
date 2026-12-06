@@ -16,9 +16,26 @@
 // ============================================================================
 
 import { resolveStorefrontTemplate, type StorefrontTemplateId, type VerticalTenant } from '@/lib/verticals'
+import { FLAGS, isFlagEnabled } from '@/lib/feature-flags'
+
+/**
+ * Experiencia de la tienda pública (05/12/2026):
+ *   · carta:  categorías en orden de arriba a abajo (gastronomía, lo de siempre).
+ *   · tienda: buscador, categorías como filtros, grilla de productos y ficha.
+ * La tienda se enciende por comercio (FLAGS.STOREFRONT_SHOP) mientras se
+ * prueba; sin el interruptor, un comercio con plantilla de tienda sigue con la
+ * carta y los textos de su plantilla, como hasta ahora.
+ */
+export type StorefrontExperience = 'carta' | 'tienda'
 
 export interface StorefrontPreset {
   id: StorefrontTemplateId
+  /** Experiencia que propone la plantilla (la tienda requiere el interruptor). */
+  experience: StorefrontExperience
+  /** Tienda: textos del buscador y de los filtros. */
+  searchPlaceholder: string
+  /** Nombre del conjunto de lo que se vende («Productos», «Servicios»). */
+  itemsLabel: string
   /** Acción principal de la portada (pedir / comprar / contratar). */
   orderTitle: string
   orderSubtitle: { withDelivery: string; pickupOnly: string }
@@ -44,6 +61,9 @@ export interface StorefrontPreset {
 const PRESETS: Record<StorefrontTemplateId, StorefrontPreset> = {
   gastronomia: {
     id: 'gastronomia',
+    experience: 'carta',
+    searchPlaceholder: 'Buscar en la carta',
+    itemsLabel: 'Platos',
     orderTitle: 'Hacé tu pedido',
     orderSubtitle: { withDelivery: 'Take away y delivery', pickupOnly: 'Pedí y retirá sin esperar' },
     browseTitle: 'Menú',
@@ -58,6 +78,9 @@ const PRESETS: Record<StorefrontTemplateId, StorefrontPreset> = {
   },
   retail: {
     id: 'retail',
+    experience: 'tienda',
+    searchPlaceholder: 'Buscar productos',
+    itemsLabel: 'Productos',
     orderTitle: 'Comprá online',
     orderSubtitle: { withDelivery: 'Retirá en el local o recibilo en tu casa', pickupOnly: 'Comprá y retirá en el local' },
     browseTitle: 'Catálogo',
@@ -72,6 +95,9 @@ const PRESETS: Record<StorefrontTemplateId, StorefrontPreset> = {
   },
   tecnologia: {
     id: 'tecnologia',
+    experience: 'tienda',
+    searchPlaceholder: 'Buscar por producto, marca o modelo',
+    itemsLabel: 'Productos',
     orderTitle: 'Comprá online',
     orderSubtitle: { withDelivery: 'Retirá en el local o recibilo en tu casa', pickupOnly: 'Comprá y retirá en el local' },
     browseTitle: 'Catálogo',
@@ -86,6 +112,9 @@ const PRESETS: Record<StorefrontTemplateId, StorefrontPreset> = {
   },
   servicios: {
     id: 'servicios',
+    experience: 'tienda',
+    searchPlaceholder: 'Buscar servicios',
+    itemsLabel: 'Servicios',
     orderTitle: 'Contratá online',
     orderSubtitle: { withDelivery: 'Elegí el servicio y coordinamos', pickupOnly: 'Elegí el servicio y coordinamos' },
     browseTitle: 'Servicios',
@@ -107,6 +136,26 @@ export function getStorefrontPreset(id: StorefrontTemplateId): StorefrontPreset 
 /** Preset de la tienda de un comercio (plantilla elegida o la de su rubro). */
 export function storefrontPresetFor(tenant: VerticalTenant | null | undefined): StorefrontPreset {
   return getStorefrontPreset(resolveStorefrontTemplate(tenant))
+}
+
+type ShopTenant = VerticalTenant & { flags?: Record<string, unknown> | null }
+
+/**
+ * ¿El comercio muestra la experiencia de tienda? Solo si su plantilla es de
+ * tienda Y el superadmin le encendió la tienda. Los restaurantes (plantilla
+ * gastronomía) nunca: su carta no cambia.
+ */
+export function isShopStorefront(tenant: ShopTenant | null | undefined): boolean {
+  if (!tenant) return false
+  if (storefrontPresetFor(tenant).experience !== 'tienda') return false
+  return isFlagEnabled(tenant as { flags?: Record<string, boolean | string | number | null | undefined> | null }, FLAGS.STOREFRONT_SHOP)
+}
+
+/** Segmento público de la tienda: /<comercio>/tienda o /<comercio>/menu. */
+export type StorefrontBase = 'menu' | 'tienda'
+
+export function storefrontBaseFor(tenant: ShopTenant | null | undefined): StorefrontBase {
+  return isShopStorefront(tenant) ? 'tienda' : 'menu'
 }
 
 /**

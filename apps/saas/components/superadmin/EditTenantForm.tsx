@@ -12,6 +12,7 @@ import { PLAN_LABELS, PLAN_TAGLINES, PLAN_PRICE } from '@/lib/plans'
 import type { Plan } from '@/lib/plans'
 import { isPremiumPlan } from '@/lib/plans'
 import { resolveModules, resolveStorefrontTemplate, getVertical } from '@/lib/verticals'
+import { FLAGS, isFlagEnabled } from '@/lib/feature-flags'
 import VerticalPicker, { type VerticalValue } from '@/components/superadmin/VerticalPicker'
 
 const PLAN_FEATURES_SHORT: Record<Plan, string[]> = {
@@ -136,6 +137,8 @@ export default function EditTenantForm({ tenant, adminEmail: initialAdminEmail, 
     vertical: getVertical(tenant.vertical).id,
     storefrontTemplate: resolveStorefrontTemplate(tenant),
     modules: resolveModules({ ...tenant, flags: {} }),
+    // Tienda (05/12/2026): interruptor por comercio.
+    shopEnabled: isFlagEnabled(tenant, FLAGS.STOREFRONT_SHOP),
   }))
   const [form, setForm] = useState({
     name: tenant.name,

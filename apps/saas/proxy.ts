@@ -3,7 +3,7 @@ import NextAuth from 'next-auth'
 import { authConfig } from '@/lib/auth.config'
 import { decidePosCors } from '@/lib/pos-cors'
 import { decideDisplayCors } from '@/lib/display-cors'
-import { parseLegacyMenuPath } from '@/lib/menu/location-ref'
+import { parseLegacyMenuPath, tiendaToMenuPath } from '@/lib/menu/location-ref'
 
 const { auth } = NextAuth(authConfig)
 
@@ -113,6 +113,18 @@ export async function proxy(request: NextRequest) {
   }
 
   requestHeaders.set('x-tenant-slug', tenantSlug)
+
+  // Tienda (05/12/2026): /<comercio>/tienda/... muestra las mismas páginas que
+  // /<comercio>/menu/... (la dirección del navegador sigue diciendo /tienda).
+  // /menu no cambia: los QR y links viejos siguen funcionando.
+  if (!isApiRoute) {
+    const menuPath = tiendaToMenuPath(pathname)
+    if (menuPath) {
+      const target = request.nextUrl.clone()
+      target.pathname = menuPath
+      return withCors(NextResponse.rewrite(target, { request: { headers: requestHeaders } }), corsHeaders)
+    }
+  }
 
   const isAdminRoute = pathname.includes('/admin')
   if (isAdminRoute) {

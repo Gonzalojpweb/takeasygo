@@ -33,6 +33,8 @@ interface Result {
   emailSent: boolean
   menuItems: number
   warnings: string[]
+  /** Tienda (05/12/2026): /tienda o /menu. */
+  storeBase?: 'menu' | 'tienda'
 }
 
 const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`)
@@ -177,6 +179,7 @@ export default function QuickTenantForm({ tenants, organizations, influencers = 
         vertical: verticalValue.vertical,
         storefrontTemplate: verticalValue.storefrontTemplate,
         modules: verticalValue.modules,
+        shopEnabled: verticalValue.shopEnabled === true,
         owner: { name: owner.name.trim(), email: owner.email.trim(), phone: owner.phone.trim() },
         locations: locations.map(l => ({ name: l.name.trim(), address: l.address.trim(), phone: l.phone.trim() })),
         branding: { primaryColor: color },
@@ -450,7 +453,7 @@ export default function QuickTenantForm({ tenants, organizations, influencers = 
 
 function ResultView({ result, onNew }: { result: Result; onNew: () => void }) {
   const copy = (text: string) => navigator.clipboard?.writeText(text).then(() => toast.success('Link copiado')).catch(() => toast.error('No se pudo copiar'))
-  const menuUrl = result.locations[0] ? `/${result.tenant.slug}/menu/${result.locations[0].slug}/takeaway` : `/${result.tenant.slug}`
+  const menuUrl = result.locations[0] ? `/${result.tenant.slug}/${result.storeBase ?? 'menu'}/${result.locations[0].slug}/takeaway` : `/${result.tenant.slug}`
   return (
     <div className="mx-auto w-full max-w-xl space-y-4">
       <section className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">

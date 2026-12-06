@@ -48,6 +48,10 @@ export const FLAGS = {
   /** Multi-rubro: habilita el catálogo comercial en un comercio gastronómico
    *  (en los demás rubros viene con el rubro). Ver lib/verticals.ts. */
   MULTIRUBRO_CATALOG: 'multirubro.catalog',
+  /** Tienda (05/12/2026): experiencia de tienda (buscador, grilla, ficha y
+   *  link /tienda) en comercios con plantilla de tienda. Off = la carta de
+   *  siempre con los textos de su plantilla. Ver lib/storefront/templates.ts. */
+  STOREFRONT_SHOP: 'storefront.tienda',
 } as const
 
 export type FlagKey = (typeof FLAGS)[keyof typeof FLAGS]

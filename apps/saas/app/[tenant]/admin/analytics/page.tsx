@@ -5,6 +5,7 @@ import Tenant from '@/models/Tenant'
 import { BarChart3, TrendingUp, Users, Smartphone, QrCode, Instagram, Link2 } from 'lucide-react'
 import TrafficAnalyticsPanel from '@/components/admin/TrafficAnalyticsPanel'
 import UrlGeneratorPanel from '@/components/admin/UrlGeneratorPanel'
+import { storefrontBaseFor } from '@/lib/storefront/templates'
 
 export default async function AnalyticsPage({
   params,
@@ -19,7 +20,7 @@ export default async function AnalyticsPage({
   await connectDB()
 
   const tenant = await Tenant.findOne({ slug: tenantSlug, isActive: true })
-    .select('_id name slug plan')
+    .select('_id name slug plan vertical storefrontTemplate flags')
     .lean()
 
   if (!tenant) {
@@ -43,7 +44,7 @@ export default async function AnalyticsPage({
 
 
       {/* URL Generator para el tenant */}
-      <UrlGeneratorPanel tenantSlug={tenantSlug} tenantName={tenant.name} />
+      <UrlGeneratorPanel tenantSlug={tenantSlug} tenantName={tenant.name} storeBase={storefrontBaseFor(tenant as never)} />
 
       {/* Traffic Analytics */}
       <TrafficAnalyticsPanel tenantSlug={tenantSlug} />

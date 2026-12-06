@@ -35,6 +35,12 @@ interface Props {
   fromPrice?: boolean
   /** Multi-rubro: ícono sin foto. Ausente = plato (lo de siempre). */
   fallbackIcon?: 'dish' | 'product' | 'service'
+  /**
+   * Tienda (05/12/2026): tarjeta de producto de tienda en grilla (foto
+   * cuadrada entera, marca, nombre en dos líneas, precio). Ausente = la
+   * tarjeta de la carta, sin cambios.
+   */
+  variant?: 'menu' | 'shop'
 }
 
 const ars = (cents: number) => `$${toPesos(cents).toLocaleString('es-AR')}`
@@ -42,7 +48,7 @@ const ars = (cents: number) => `$${toPesos(cents).toLocaleString('es-AR')}`
 /** Tarjeta de producto del menú takeaway / delivery / business, en lista, grilla o carrusel. */
 export function TakeawayItemCard({
   layout, name, description, imageUrl, isVeg, tags, likesCount, price, clubPrice, promoPrice,
-  primary, borderStyle, logoUrl, onOpen, action, brand, fromPrice = false, fallbackIcon = 'dish',
+  primary, borderStyle, logoUrl, onOpen, action, brand, fromPrice = false, fallbackIcon = 'dish', variant = 'menu',
 }: Props) {
   const KindIcon = fallbackIcon === 'product' ? Package : fallbackIcon === 'service' ? Sparkles : UtensilsCrossed
   const fromLabel = fromPrice ? <span className="text-[11px] opacity-60">Desde</span> : null
@@ -109,6 +115,59 @@ export function TakeawayItemCard({
   }
 
   const carousel = layout === 'carousel'
+
+  // ── Tienda: foto cuadrada entera (productos sobre fondo claro), marca y precio.
+  if (variant === 'shop') {
+    return (
+      <div
+        className={cn('relative flex h-full flex-col border overflow-hidden cursor-pointer active:scale-[0.98] transition-transform')}
+        style={{ borderColor: primary + '20', borderRadius: borderStyle }}
+        onClick={onOpen}
+      >
+        <div className="relative aspect-square w-full" style={{ backgroundColor: '#ffffff' }}>
+          {imageUrl ? (
+            <Image
+              src={cloudinaryUrl(imageUrl, { w: 500 })}
+              alt={name}
+              fill
+              sizes="(max-width: 640px) 50vw, 300px"
+              className="object-contain p-2"
+              placeholder="blur"
+              blurDataURL={cloudinaryBlurUrl(imageUrl)}
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center" style={{ backgroundColor: primary + '0d' }}>
+              <KindIcon size={34} style={{ color: primary + '55' }} aria-hidden />
+            </div>
+          )}
+          {promoPrice && (
+            <span className="absolute left-2 top-2 rounded-full bg-green-600 px-2 py-0.5 text-[11px] font-black text-white">-{promoPrice.percent}%</span>
+          )}
+        </div>
+        <div className="flex flex-1 flex-col p-3">
+          {brandLine}
+          <p className="text-sm font-semibold leading-snug line-clamp-2">{name}</p>
+          <div className="mt-auto flex items-end justify-between gap-1 pt-2">
+            <div className="flex min-w-0 flex-col">
+              {(clubPrice || (promoPrice && promoPrice.original > promoPrice.discounted)) && (
+                <span className="text-[11px] line-through opacity-50">
+                  {ars(clubPrice ? (promoPrice && promoPrice.original > clubPrice.original ? promoPrice.original : clubPrice.original) : promoPrice!.original)}
+                </span>
+              )}
+              <span className="flex items-baseline gap-1">
+                {fromLabel}
+                <span className={cn('text-base font-bold', (clubPrice || promoPrice) && 'text-green-600')} style={clubPrice || promoPrice ? undefined : { color: primary }}>
+                  {ars(clubPrice ? clubPrice.discounted : price)}
+                </span>
+              </span>
+            </div>
+            {action}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   const imgHeight = carousel ? 'h-32' : 'h-36'
 
   return (

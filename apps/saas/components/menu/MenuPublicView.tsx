@@ -7,7 +7,7 @@ import Image from 'next/image'
 import { cn, cloudinaryUrl, cloudinaryBlurUrl } from '@/lib/utils'
 import { toPesos } from '@takeasygo/business/browser'
 import { evaluateRewardRedemption } from '@takeasygo/business'
-import { ShoppingCart, X, Plus, Minus, Leaf, UtensilsCrossed, Award, Wallet, Tag, Heart, UserPlus } from 'lucide-react'
+import { ShoppingCart, X, Plus, Minus, Leaf, UtensilsCrossed, Award, Wallet, Tag, Heart, UserPlus, Search } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import type { CartItem, PromoBundleSlot, SelectedVariant } from '@/types/cart'
@@ -22,7 +22,8 @@ import { orderPointsPreview } from '@/lib/loyalty-points'
 import { CategoryItemsLayout } from '@/components/menu/items/CategoryItemsLayout'
 import { TakeawayItemCard } from '@/components/menu/items/TakeawayItemCard'
 import { resolveCategoryLayout, resolveSubcategoryLayout, findAnchorCategoryId, type CategoryLayout } from '@/lib/menu-layout'
-import { storefrontPresetFor, catalogCategoryDefaultsToGrid } from '@/lib/storefront/templates'
+import { storefrontPresetFor, catalogCategoryDefaultsToGrid, isShopStorefront, storefrontBaseFor } from '@/lib/storefront/templates'
+import { searchShopItems, type ShopSearchHit } from '@/lib/storefront/search'
 import PointsStickyBar from '@/components/menu/PointsStickyBar'
 import { saveClubPhoneForCheckout } from '@/lib/cart-restore-client'
 import GeofenceFeedback from '@/components/feedback/GeofenceFeedback'
@@ -204,6 +205,13 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
   const isGridForTakeaway = applyGridToTakeaway && branding.menuLayout === 'grid'
   // Multi-rubro (etapa 2): plantilla comercial de la tienda (restaurantes: gastronomía, sin cambios).
   const storefront = storefrontPresetFor(tenant)
+  // Tienda (05/12/2026): buscador, categorías como filtros, grilla y ficha de
+  // producto. Solo con plantilla de tienda + interruptor del superadmin; la
+  // carta de los restaurantes no pasa por acá. Carrito y checkout: los mismos.
+  const shop = isShopStorefront(tenant)
+  const storeBase = storefrontBaseFor(tenant)
+  const [shopQuery, setShopQuery] = useState('')
+  const [shopCategory, setShopCategory] = useState('')
   const router = useRouter()
   const t = UI[locale]
   const isOperational = tenant.isOperational !== false
@@ -1257,7 +1265,7 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
 
     // 03/12/2026: el checkout arma «Lo que otros combinaron con tu pedido» con lo que hay en el carrito.
 
-    router.push(menuHref(tenant.slug, location, `${mode}/checkout`))
+    router.push(menuHref(tenant.slug, location, `${mode}/checkout`, storeBase))
   }
 
   function scrollTo(categoryId: string) {
@@ -1374,15 +1382,20 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
         onOpen={() => openCustomizationModal(item, catGroups)}
         action={action}
         {...catalogCardProps(item)}
+        variant={shop ? 'shop' : undefined}
       />
     )
   }
 
+  /** Tienda: ícono sin foto según la plantilla (nunca el de plato). */
+  const shopFallbackIcon: 'product' | 'service' = storefront.fallbackIcon === 'service' ? 'service' : 'product'
+
   /** Multi-rubro: marca, «desde $» e ícono de producto/servicio para ítems del catálogo comercial. */
   function catalogCardProps(item: any): { brand?: string; fromPrice?: boolean; fallbackIcon?: 'product' | 'service' } {
     const link = item?.catalogLink
-    if (!link?.productId) return {}
-    const prices = new Set((item.variants ?? []).map((v: any) => channelPrice(v, mode)))
+    const prices = new Set((item?.variants ?? []).map((v: any) => channelPrice(v, mode)))
+    // Tienda: los ítems de la carta también se ven como productos.
+    if (!link?.productId) return shop ? { fromPrice: prices.size > 1, fallbackIcon: shopFallbackIcon } : {}
     return {
       brand: storefront.showBrand && link.brand ? String(link.brand) : undefined,
       fromPrice: storefront.showFromPrice && prices.size > 1,
@@ -1425,6 +1438,20 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
       ...(category.subcategories ?? []).flatMap((s: any) => s.items ?? []),
     ]
   }
+
+  // ── Tienda: filtros y búsqueda (sin efecto en la carta) ────────────────────
+  const shopCategories = shop ? categories.filter((c: any) => getAllCategoryItems(c).some(isItemVisible)) : []
+  // Un filtro que dejó de existir (categoría oculta) vuelve a «Todo».
+  const activeShopCategory = shop && shopCategories.some((c: any) => String(c._id) === shopCategory) ? shopCategory : ''
+  const shopSearching = shop && shopQuery.trim().length > 0
+  const shopHits: ShopSearchHit[] = shopSearching
+    ? searchShopItems(activeShopCategory ? shopCategories.filter((c: any) => String(c._id) === activeShopCategory) : shopCategories, shopQuery, isItemVisible)
+    : []
+  /** Destacados, promos, Club, más vendidos y combos: en la carta siempre; en la tienda solo en «Todo» sin búsqueda. */
+  const showTopSections = !shop || (!activeShopCategory && !shopSearching)
+  const visibleCategories = shop && activeShopCategory
+    ? categories.filter((c: any) => String(c._id) === activeShopCategory)
+    : categories
 
   return (
     <div style={{ backgroundColor: bg, color: text, paddingBottom: 'calc(7rem + env(safe-area-inset-bottom, 0px))' }} className="min-h-screen">
@@ -1501,7 +1528,64 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
           </div>
         </div>
 
+        {/* ── Tienda: buscador + categorías como filtros ── */}
+        {shop && (
+          <div className="border-t" style={{ borderColor: primary + '15' }}>
+            <div className="max-w-2xl mx-auto px-4 pt-3">
+              <div className="relative">
+                <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: text, opacity: 0.5 }} />
+                <input
+                  type="search"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  value={shopQuery}
+                  onChange={e => setShopQuery(e.target.value)}
+                  placeholder={storefront.searchPlaceholder}
+                  aria-label={storefront.searchPlaceholder}
+                  className="w-full h-11 rounded-xl border pl-9 pr-10 text-base outline-none focus:ring-2"
+                  style={{ borderColor: primary + '30', backgroundColor: bg, color: text }}
+                />
+                {shopQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setShopQuery('')}
+                    aria-label="Borrar búsqueda"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full"
+                    style={{ color: text }}>
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+            </div>
+            <nav aria-label={storefront.itemsLabel} className="overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
+              <div className="flex gap-2 px-4 py-3 min-w-max max-w-2xl mx-auto">
+                {[{ _id: '', name: 'Todo' }, ...shopCategories].map((cat: any) => {
+                  const id = String(cat._id)
+                  const active = activeShopCategory === id
+                  return (
+                    <button
+                      key={id || 'todo'}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setShopCategory(id)
+                        if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
+                      }}
+                      className="min-h-9 rounded-full border px-4 text-sm font-semibold whitespace-nowrap transition-colors"
+                      style={active
+                        ? { backgroundColor: primary, borderColor: primary, color: bg }
+                        : { borderColor: primary + '30', color: text }}>
+                      {id ? tn(cat, 'name', locale) : 'Todo'}
+                    </button>
+                  )
+                })}
+              </div>
+            </nav>
+          </div>
+        )}
+
         {/* ── Category nav: circular images ── */}
+        {!shop && (
         <nav
           ref={navRef}
           className="border-t overflow-x-auto"
@@ -1580,6 +1664,7 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
             })}
           </div>
         </nav>
+        )}
       </header>
 
       {/* Points sticky bar — positioned below header, accounts for other banners */}
@@ -1615,6 +1700,8 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
           </div>
         )}
 
+        {/* Tienda: con un filtro o una búsqueda solo se ven los productos */}
+        {showTopSections && (<>
         {/* Featured strip — shown first so repeat customers reach products immediately */}
         {featuredItems.length > 0 && (
           <SectionContainer variant="default" sectionContainerColor={branding.sectionContainerColor}>
@@ -1732,10 +1819,34 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
         {comboSection('afterBestsellers')}
         {likedSection('beforeCategories')}
         {comboSection('beforeCategories')}
+        </>)}
+
+        {/* Tienda: resultados de la búsqueda */}
+        {shopSearching && (
+          <section className="mb-8" aria-live="polite">
+            <p className="mb-3 text-sm" style={{ color: text, opacity: 0.7 }}>
+              {shopHits.length === 0
+                ? `No encontramos «${shopQuery.trim()}». Probá con otra palabra${activeShopCategory ? ' o buscá en «Todo»' : ''}.`
+                : `${shopHits.length} ${shopHits.length === 1 ? 'resultado' : 'resultados'} para «${shopQuery.trim()}»`}
+            </p>
+            {shopHits.length > 0 && (
+              <CategoryItemsLayout
+                items={shopHits}
+                layout="grid"
+                getKey={(h: ShopSearchHit) => String(h.item._id)}
+                renderItem={(h: ShopSearchHit, l) => renderTakeawayItem(h.item, h.category, h.subcategoryId, l)}
+                primary={primary}
+                listClassName="flex flex-col gap-0"
+              />
+            )}
+          </section>
+        )}
 
         {/* All categories — cada una con su formato (lista, grilla o carrusel) */}
-        {categories.map((category: any) => {
-          const layout = resolveCategoryLayout(category, 'takeaway', isGridForTakeaway || catalogCategoryDefaultsToGrid(category, storefront))
+        {!shopSearching && visibleCategories.map((category: any) => {
+          // Tienda: grilla por defecto en todas las categorías (la carta y el
+          // catálogo); un formato elegido a mano en la categoría se respeta.
+          const layout = resolveCategoryLayout(category, 'takeaway', shop || isGridForTakeaway || catalogCategoryDefaultsToGrid(category, storefront))
           const directItems = (category.items ?? []).filter(isItemVisible)
           const subcategories = [...(category.subcategories ?? [])].sort((a: any, b: any) => a.sortOrder - b.sortOrder)
           const categoryId = String(category._id)
@@ -1745,7 +1856,7 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
                 ref={el => { sectionRefs.current[category._id] = el }}
                 className="mb-8 scroll-mt-44">
                 <div className="mb-3 pb-2 border-b" style={{ borderColor: primary + '30' }}>
-                  <h2 className="text-xl font-bold tracking-widest uppercase" style={{ color: primary }}>
+                  <h2 className={shop ? 'text-lg font-bold tracking-tight' : 'text-xl font-bold tracking-widest uppercase'} style={{ color: shop ? text : primary }}>
                     {tn(category, 'name', locale)}
                   </h2>
                   {tn(category, 'description', locale) && (
@@ -1788,14 +1899,14 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
                   )
                 })}
               </section>
-              {combosAnchorId === categoryId && comboSection('afterCategory')}
-              {clubAnchorId === categoryId && clubCard}
+              {showTopSections && combosAnchorId === categoryId && comboSection('afterCategory')}
+              {showTopSections && clubAnchorId === categoryId && clubCard}
             </Fragment>
           )
         })}
 
-        {likedSection('afterCategories')}
-        {comboSection('afterCategories')}
+        {showTopSections && likedSection('afterCategories')}
+        {showTopSections && comboSection('afterCategories')}
       </main>
 
       {/* ── End of Menu: Club + TGO Network ── */}
@@ -1906,6 +2017,13 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
           halfPriceItems={halfPriceContext?.halfPriceItems ?? []}
           halfPricing={tenant.halfAndHalf?.pricing}
           pointsConfig={promoSlotSelection ? null : clubPointsRule?.config ?? null}
+          productView={shop ? {
+            specsTitle: storefront.specsTitle,
+            confirmLabel: storefront.addLabel,
+            fallbackIcon: customizingItem.catalogLink?.kind === 'service' ? 'service' : shopFallbackIcon,
+            price: getItemPrice(customizingItem),
+            fromPrice: new Set((customizingItem.variants ?? []).map((v: any) => channelPrice(v, mode))).size > 1,
+          } : null}
         />
       )}
 

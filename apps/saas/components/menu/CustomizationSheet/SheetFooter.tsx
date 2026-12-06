@@ -19,6 +19,10 @@ interface SheetFooterProps {
   hasSelectedVariant: boolean
   onQuantityChange: (q: number) => void
   onConfirm: () => void
+  /** Tienda (05/12/2026): texto del botón («Agregar al carrito», «Contratar»). */
+  confirmLabel?: string
+  /** Tienda: aviso cuando falta elegir variante («Elegí una opción»). */
+  pickVariantLabel?: string
 }
 
 export default function SheetFooter({
@@ -35,15 +39,17 @@ export default function SheetFooter({
   hasSelectedVariant,
   onQuantityChange,
   onConfirm,
+  confirmLabel,
+  pickVariantLabel,
 }: SheetFooterProps) {
   const totalPrice = unitPrice * quantity
 
   const buttonLabel = isValid
     ? unitLabel
       ? `Confirmar · $${toPesos(totalPrice).toLocaleString('es-AR')}`
-      : `Agregar al carrito · $${toPesos(totalPrice).toLocaleString('es-AR')}`
+      : `${confirmLabel ?? 'Agregar al carrito'} · $${toPesos(totalPrice).toLocaleString('es-AR')}`
     : hasVariants && !hasSelectedVariant
-      ? 'Personalizá tu Pedido!'
+      ? (pickVariantLabel ?? 'Personalizá tu Pedido!')
       : 'Completá las opciones obligatorias'
 
   return (

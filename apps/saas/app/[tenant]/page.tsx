@@ -5,6 +5,7 @@ import { isTenantPubliclyOperational } from '@/lib/tenant-gates'
 import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 import LocationPicker from '@/components/menu/LocationPicker'
+import { storefrontBaseFor } from '@/lib/storefront/templates'
 
 export default async function TenantPage() {
   const headersList = await headers()
@@ -22,12 +23,15 @@ export default async function TenantPage() {
     .lean<{ _id: import('mongoose').Types.ObjectId; name: string; address?: string; settings?: { orderModes?: string[] }; slug?: string }[]>()
 
   // Una sola sede: al link corto del menú (31/10: ya no al _id de la sede).
+  // Tienda (05/12/2026): /<comercio>/tienda para los comercios con tienda.
+  const storeBase = storefrontBaseFor(tenant)
   if (locations.length === 1) {
-    redirect(`/${tenantSlug}/menu`)
+    redirect(`/${tenantSlug}/${storeBase}`)
   }
 
   return (
     <LocationPicker
+      base={storeBase}
       tenantSlug={tenantSlug!}
       tenantName={tenant.name || tenantSlug!}
       locations={locations.map((l) => ({

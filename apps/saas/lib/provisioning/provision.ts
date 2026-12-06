@@ -33,6 +33,12 @@ import { logAudit } from '@/lib/audit'
 import { getRubroTemplate, templateCategories } from './templates'
 import { getVertical, normalizeVerticalSelection } from '@/lib/verticals'
 import { parseMenuJson, menuJsonToCategories } from './menu-json'
+import CatalogProduct from '@/models/CatalogProduct'
+import InventorySKU from '@/models/InventorySKU'
+import { importCategoriesToCatalog } from '@/lib/catalog/import-menu'
+import { syncCatalogToLocations } from '@/lib/catalog/service'
+import { FLAGS } from '@/lib/feature-flags'
+import { getStorefrontPreset, storefrontBaseFor, type StorefrontBase } from '@/lib/storefront/templates'
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60_000
 const PLANS = ['trial', 'anfitrion', 'try', 'buy', 'full', 'high'] as const
@@ -49,6 +55,8 @@ export const provisionSchema = z.object({
   vertical: z.string().trim().max(40).optional(),
   storefrontTemplate: z.string().trim().max(40).optional(),
   modules: z.array(z.string().trim().max(40)).max(20).optional(),
+  /** Tienda (05/12/2026): encender la experiencia de tienda (solo plantillas de tienda). */
+  shopEnabled: z.boolean().optional(),
   owner: z.object({
     name: z.string().trim().max(100).optional().default(''),
     email: z.string().trim().toLowerCase().email('Email del dueño inválido').max(200),
@@ -109,6 +117,8 @@ export interface ProvisionResult {
   emailSent: boolean
   menuItems: number
   warnings: string[]
+  /** Tienda (05/12/2026): segmento del link público (/tienda o /menu). */
+  storeBase?: StorefrontBase
 }
 
 interface Deps {
@@ -215,7 +225,7 @@ function inviteLinks(appUrl: string, rawToken: string, tenantName: string, owner
 
 async function summarize(tenantIdRaw: unknown, ownerEmail: string): Promise<ProvisionResult> {
   const tenantId = new mongoose.Types.ObjectId(String(tenantIdRaw))
-  const tenant = await Tenant.findById(tenantId).select('name slug plan').lean<{ _id: unknown; name: string; slug: string; plan: string }>()
+  const tenant = await Tenant.findById(tenantId).select('name slug plan vertical storefrontTemplate flags').lean<{ _id: unknown; name: string; slug: string; plan: string }>()
   const locations = await Location.find({ tenantId }).select('name slug').lean<{ _id: unknown; name: string; slug: string }[]>()
   const owner = await User.findOne({ email: ownerEmail }).select('_id').lean<{ _id: unknown }>()
   return {
@@ -227,6 +237,7 @@ async function summarize(tenantIdRaw: unknown, ownerEmail: string): Promise<Prov
     emailSent: false,
     menuItems: 0,
     warnings: ['Este alta ya se había hecho con este mismo envío: se muestra el comercio creado. Para un link nuevo, reenviá la invitación.'],
+    storeBase: storefrontBaseFor(tenant as never),
   }
 }
 
@@ -251,6 +262,7 @@ export async function provisionTenant(rawInput: unknown, actor: ProvisionActor, 
   const template = getRubroTemplate(input.rubro)
   const verticalSel = normalizeVerticalSelection({ vertical: input.vertical, storefrontTemplate: input.storefrontTemplate, modules: input.modules })
   const gastronomic = getVertical(verticalSel.vertical).gastronomic
+  const shopOn = input.shopEnabled === true && getStorefrontPreset(verticalSel.storefrontTemplate).experience === 'tienda'
   const existingOwner = await User.findOne({ email: input.owner.email }).select('_id role isActive name').lean<{ _id: mongoose.Types.ObjectId; role: string; isActive?: boolean }>()
   if (existingOwner?.role === 'superadmin') throw new ProvisionError(400, 'owner_superadmin', 'Ese email es de un superadmin: usá el email del dueño.')
   if (existingOwner && input.organization.mode === 'none') {
@@ -301,6 +313,8 @@ export async function provisionTenant(rawInput: unknown, actor: ProvisionActor, 
   }
 
   const slug = await resolveTenantSlug(input.name, input.slug)
+  // Etapa 3 de la Tienda: un comercio que no es gastronomía carga en Catálogo.
+  const toCatalog = !gastronomic && countItems(menuCategories) > 0
 
   // ── Creación con deshacer ─────────────────────────────────────────────────
   const created: { tenantId?: mongoose.Types.ObjectId; userId?: mongoose.Types.ObjectId; locationIds: mongoose.Types.ObjectId[]; orgId?: mongoose.Types.ObjectId; membershipIds: mongoose.Types.ObjectId[] } = { locationIds: [], membershipIds: [] }
@@ -340,6 +354,12 @@ export async function provisionTenant(rawInput: unknown, actor: ProvisionActor, 
     })
     created.tenantId = tenant._id
 
+    // Tienda (05/12/2026): interruptor por comercio, solo con plantilla de tienda.
+    // Las claves de flags llevan punto: se guarda el objeto entero.
+    if (shopOn) {
+      await Tenant.collection.updateOne({ _id: tenant._id }, { $set: { flags: { [FLAGS.STOREFRONT_SHOP]: true } } })
+    }
+
     // Dueño: cuenta nueva invitada (sin contraseña) o cuenta existente vía organización.
     if (!existingOwner) {
       rawToken = crypto.randomBytes(32).toString('hex')
@@ -375,8 +395,30 @@ export async function provisionTenant(rawInput: unknown, actor: ProvisionActor, 
       })
       created.locationIds.push(location._id)
       locationsOut.push({ id: String(location._id), name: location.name, slug: location.slug })
-      await Menu.create({ tenantId: tenant._id, locationId: location._id, categories: menuCategories, isActive: true })
+      // Comercio que no es gastronomía: lo cargado va al catálogo (abajo).
+      await Menu.create({ tenantId: tenant._id, locationId: location._id, categories: toCatalog ? [] : menuCategories, isActive: true })
       if (i === 0) menuItems = countItems(menuCategories)
+    }
+
+    // Etapa 3 de la Tienda: los productos de un comercio que no es
+    // gastronomía se crean en Catálogo (variantes, códigos y stock). Lo que
+    // el catálogo no maneja (adicionales) queda en la carta y se avisa.
+    if (toCatalog) {
+      const imported = await importCategoriesToCatalog(
+        tenant._id,
+        menuCategories,
+        created.locationIds.map(String),
+        verticalSel.vertical === 'servicios' ? 'service' : 'product',
+      )
+      if (countItems(imported.remainingCategories as Category[]) > 0) {
+        await Menu.updateMany({ tenantId: tenant._id, locationId: { $in: created.locationIds } }, { $set: { categories: imported.remainingCategories } })
+      }
+      await syncCatalogToLocations(tenant._id)
+      menuItems = imported.products + countItems(imported.remainingCategories as Category[])
+      for (const s of imported.skipped.slice(0, 5)) {
+        warnings.push(`«${s.name}» quedó en la carta porque ${s.reason}: el catálogo no maneja adicionales.`)
+      }
+      if (imported.skipped.length > 5) warnings.push(`Y ${imported.skipped.length - 5} productos más quedaron en la carta por el mismo motivo.`)
     }
 
     // Organización multimarca.
@@ -432,6 +474,11 @@ export async function provisionTenant(rawInput: unknown, actor: ProvisionActor, 
     const undo = async (fn: () => Promise<unknown>) => { try { await fn() } catch (e) { console.error('[provision] rollback step failed', e) } }
     if (created.membershipIds.length) await undo(() => OrgMembership.deleteMany({ _id: { $in: created.membershipIds } }))
     if (created.orgId) await undo(() => Organization.deleteOne({ _id: created.orgId }))
+    if (created.tenantId) {
+      // Catálogo del alta (comercio recién creado: todo lo suyo es de este alta).
+      await undo(() => InventorySKU.deleteMany({ tenantId: created.tenantId }))
+      await undo(() => CatalogProduct.deleteMany({ tenantId: created.tenantId }))
+    }
     if (created.locationIds.length) {
       await undo(() => Menu.deleteMany({ locationId: { $in: created.locationIds } }))
       await undo(() => Location.deleteMany({ _id: { $in: created.locationIds } }))
@@ -491,6 +538,7 @@ export async function provisionTenant(rawInput: unknown, actor: ProvisionActor, 
     emailSent,
     menuItems,
     warnings,
+    storeBase: shopOn ? 'tienda' : 'menu',
   }
 }
 

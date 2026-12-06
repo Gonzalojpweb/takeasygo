@@ -10,6 +10,7 @@ import {
   type ModuleKey,
   type StorefrontTemplateId,
 } from '@/lib/verticals'
+import { getStorefrontPreset } from '@/lib/storefront/templates'
 
 // ─── Rubro, plantilla visual y módulos (multi-rubro, etapa 1) ────────────────
 // Se usa en el alta rápida, en el alta clásica y en la edición del comercio.
@@ -20,11 +21,17 @@ export interface VerticalValue {
   vertical: string
   storefrontTemplate: StorefrontTemplateId
   modules: ModuleKey[]
+  /**
+   * Tienda (05/12/2026): experiencia de tienda (buscador, grilla, ficha y link
+   * /tienda) para plantillas de tienda. Se guarda en flags['storefront.tienda'].
+   * Ausente = no se toca.
+   */
+  shopEnabled?: boolean
 }
 
 export function defaultVerticalValue(verticalId?: string | null): VerticalValue {
   const v = getVertical(verticalId)
-  return { vertical: v.id, storefrontTemplate: v.recommendedTemplate, modules: [...v.modules] }
+  return { vertical: v.id, storefrontTemplate: v.recommendedTemplate, modules: [...v.modules], shopEnabled: false }
 }
 
 interface Props {
@@ -79,6 +86,22 @@ export default function VerticalPicker({ value, onChange, idPrefix = 'vp', field
             </button>
           ))}
         </div>
+        {getStorefrontPreset(value.storefrontTemplate).experience === 'tienda' && (
+          <label className="mt-2 flex cursor-pointer items-start gap-3 rounded-xl border border-border px-3 py-2.5">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-5 w-5 flex-shrink-0 accent-primary"
+              checked={value.shopEnabled === true}
+              onChange={e => onChange({ ...value, shopEnabled: e.target.checked })}
+            />
+            <span>
+              <span className="block text-sm font-bold">Tienda nueva (en prueba)</span>
+              <span className="block text-[11px] text-muted-foreground">
+                Buscador, filtros por categoría, grilla de productos y ficha con variantes. El link pasa a ser /tienda (el /menu sigue andando). Apagada: la carta de siempre con los textos de la plantilla.
+              </span>
+            </span>
+          </label>
+        )}
       </div>
 
       <div>

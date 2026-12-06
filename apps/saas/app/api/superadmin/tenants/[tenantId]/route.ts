@@ -1,4 +1,5 @@
 import { normalizeVerticalSelection } from '@/lib/verticals'
+import { FLAGS } from '@/lib/feature-flags'
 import { connectDB } from '@/lib/mongoose'
 import Tenant from '@/models/Tenant'
 import Location from '@/models/Location'
@@ -129,6 +130,17 @@ export async function PUT(
     // Fase 6: «solo POS» exige POS activo (sin POS no tiene sentido).
     if (features?.posOnly !== undefined) {
       updateSet['features.posOnly'] = !!features.posOnly && (features.posEnabled ?? true) !== false
+    }
+
+    // Tienda (05/12/2026): interruptor por comercio. Las claves de flags llevan
+    // punto ('storefront.tienda'), así que se reemplaza el objeto entero (igual
+    // que /api/superadmin/multisede/flags) en vez de $set con ruta.
+    const shopEnabled = verticalSelection && typeof verticalSelection === 'object' ? (verticalSelection as { shopEnabled?: unknown }).shopEnabled : undefined
+    if (typeof shopEnabled === 'boolean') {
+      const prevFlags = ((oldTenant.toObject() as { flags?: Record<string, unknown> }).flags) ?? {}
+      if ((prevFlags[FLAGS.STOREFRONT_SHOP] === true) !== shopEnabled) {
+        await Tenant.collection.updateOne({ _id: oldTenant._id }, { $set: { flags: { ...prevFlags, [FLAGS.STOREFRONT_SHOP]: shopEnabled } } })
+      }
     }
 
     const tenant = await Tenant.findByIdAndUpdate(

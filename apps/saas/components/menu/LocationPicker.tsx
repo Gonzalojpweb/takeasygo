@@ -37,12 +37,15 @@ export default function LocationPicker({
   tenantName,
   locations,
   query = '',
+  base = 'menu',
 }: {
   tenantSlug: string
   tenantName: string
   locations: PickerLocation[]
   /** Query del link original, sin «?» (se agrega a cada sede). */
   query?: string
+  /** Tienda (05/12/2026): /<comercio>/tienda/<sede> en vez de /menu. */
+  base?: 'menu' | 'tienda'
 }) {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-8 p-6" style={{ backgroundColor: 'var(--tgo-surface-0, #E7E2E3)' }}>
@@ -61,7 +64,7 @@ export default function LocationPicker({
           return (
             <a
               key={loc._id}
-              href={`${menuHref(tenantSlug, loc)}${query ? `?${query}` : ''}`}
+              href={`${menuHref(tenantSlug, loc, '', base)}${query ? `?${query}` : ''}`}
               className="group block rounded-2xl p-5 transition-all duration-200 hover:shadow-lg active:scale-[0.98]"
               style={{
                 backgroundColor: 'var(--tgo-card, #FBF9F7)',

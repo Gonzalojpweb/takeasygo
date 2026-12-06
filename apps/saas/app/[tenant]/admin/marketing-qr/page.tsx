@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/mongoose'
 import Tenant from '@/models/Tenant'
 import { Gift, QrCode } from 'lucide-react'
 import QrPromoConfig from '@/components/admin/QrPromoConfig'
+import { storefrontBaseFor } from '@/lib/storefront/templates'
 
 export default async function MarketingQrPage({
   params,
@@ -18,7 +19,7 @@ export default async function MarketingQrPage({
   await connectDB()
 
   const tenant = await Tenant.findOne({ slug: tenantSlug, isActive: true })
-    .select('_id name slug')
+    .select('_id name slug vertical storefrontTemplate flags')
     .lean()
 
   if (!tenant) {
@@ -42,7 +43,7 @@ export default async function MarketingQrPage({
 
       {/* Main Config */}
       <div className="max-w-4xl">
-        <QrPromoConfig tenantSlug={tenantSlug} />
+        <QrPromoConfig tenantSlug={tenantSlug} storeBase={storefrontBaseFor(tenant as never)} />
       </div>
 
       {/* Info Card */}

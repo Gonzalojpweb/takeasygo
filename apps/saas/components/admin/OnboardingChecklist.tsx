@@ -21,9 +21,13 @@ interface Props {
   tenantId: Types.ObjectId
   tenantSlug: string
   logoUrl: string
+  /** Tienda (05/12/2026): link público /tienda o /menu. */
+  storeBase?: 'menu' | 'tienda'
+  /** Multi-rubro: los comercios que no son gastronomía cargan en Catálogo. */
+  gastronomic?: boolean
 }
 
-export default async function OnboardingChecklist({ tenantId, tenantSlug, logoUrl }: Props) {
+export default async function OnboardingChecklist({ tenantId, tenantSlug, logoUrl, storeBase = 'menu', gastronomic = true }: Props) {
   await connectDB()
 
   const base = `/${tenantSlug}/admin`
@@ -67,11 +71,11 @@ export default async function OnboardingChecklist({ tenantId, tenantSlug, logoUr
     },
     {
       id: 'menu',
-      label: 'Cargá tu menú',
-      description: 'Añadí categorías y productos con precios',
+      label: gastronomic ? 'Cargá tu menú' : 'Cargá tus productos',
+      description: gastronomic ? 'Añadí categorías y productos con precios' : 'Añadí productos con precios, variantes y fotos',
       done: hasMenuItems,
-      href: `${base}/menu`,
-      cta: 'Ir al menú',
+      href: gastronomic ? `${base}/menu` : `${base}/catalogo`,
+      cta: gastronomic ? 'Ir al menú' : 'Ir al catálogo',
     },
     {
       id: 'network',
@@ -84,10 +88,10 @@ export default async function OnboardingChecklist({ tenantId, tenantSlug, logoUr
     {
       id: 'order',
       label: 'Recibí tu primer pedido',
-      description: 'Compartí el link de tu menú con tus clientes',
+      description: storeBase === 'tienda' ? 'Compartí el link de tu tienda con tus clientes' : 'Compartí el link de tu menú con tus clientes',
       done: hasOrder,
-      href: `/${tenantSlug}/menu`,
-      cta: 'Ver mi menú',
+      href: `/${tenantSlug}/${storeBase}`,
+      cta: storeBase === 'tienda' ? 'Ver mi tienda' : 'Ver mi menú',
     },
     {
       id: 'nudges',
