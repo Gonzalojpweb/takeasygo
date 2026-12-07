@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import express from "express"
 import type { Server } from "node:http"
 import mongoose from "mongoose"
-import { UserModel, TenantModel } from "@takeasygo/db"
+import { UserModel } from "@takeasygo/db"
 import { decodeJwt } from "@takeasygo/business/jwt"
 import { posPinLookup, resolvePosPinPepper } from "@takeasygo/business/pos-pin"
 import "./setup"
@@ -130,7 +130,9 @@ describe("login por PIN", () => {
   })
 
   it("perfil con los módulos del rubro: un comercio retail no tiene salón ni reservas", async () => {
-    await TenantModel.collection.insertOne({ _id: new mongoose.Types.ObjectId(TENANT), name: "Tienda", vertical: "retail" })
+    // Colección REAL de comercios (la que escribe el SaaS). Antes la prueba usaba
+    // TenantModel («sync_tenants», vacía en producción) y por eso pasaba.
+    await mongoose.connection.db!.collection("tenants").replaceOne({ _id: new mongoose.Types.ObjectId(TENANT) }, { name: "Tienda", vertical: "retail" }, { upsert: true })
     await createUser("cashier", "482915")
     const body = await (await login("482915")).json()
     expect(body.profile.tenantName).toBe("Tienda")
@@ -140,10 +142,20 @@ describe("login por PIN", () => {
   })
 
   it("perfil de un comercio sin rubro (gastronomía de siempre): salón y reservas", async () => {
-    await TenantModel.collection.insertOne({ _id: new mongoose.Types.ObjectId(TENANT), name: "Resto" })
+    await mongoose.connection.db!.collection("tenants").replaceOne({ _id: new mongoose.Types.ObjectId(TENANT) }, { name: "Resto" }, { upsert: true })
     await createUser("cashier", "482915")
     const body = await (await login("482915")).json()
     expect(body.profile.modules).toEqual(expect.arrayContaining(["dineIn", "reservations"]))
+  })
+
+  it("lee el rubro de la colección real aunque sync_tenants esté vacía (producción)", async () => {
+    await mongoose.connection.db!.collection("tenants").replaceOne({ _id: new mongoose.Types.ObjectId(TENANT) }, { name: "Kiosco", vertical: "kiosco", moduleOverrides: { enabled: ["kitchen"], disabled: [] } }, { upsert: true })
+    await createUser("cashier", "482915")
+    const body = await (await login("482915")).json()
+    expect(body.profile.tenantName).toBe("Kiosco")
+    expect(body.profile.modules).toContain("kitchen")
+    expect(body.profile.modules).not.toContain("dineIn")
+    expect(body.profile.modules).not.toContain("reservations")
   })
 
   it("el token del PIN trae authTime (base del refresh)", async () => {

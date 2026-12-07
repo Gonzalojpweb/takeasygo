@@ -10,10 +10,10 @@
 
 import { Router, type Request, type Response } from "express"
 import { ConsumerModel } from "@takeasygo/db"
-import { TenantModel } from "@takeasygo/db"
 import { canAccess, normalizeForSearch, escapeRegex, type Plan } from "@takeasygo/business"
 import { customerQueryTokens, customerSearchTokens, decryptNames, encryptFields } from "../services/internal-api"
 import crypto from "crypto"
+import { findTenantById } from "../services/tenant-lookup"
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -82,8 +82,8 @@ export function customersRouter(): Router {
         return res.status(400).json({ error: "q or phone parameter required" })
       }
 
-      // 1. Get tenant plan for feature gate
-      const tenant = await TenantModel.findById(tenantId).lean()
+      // 1. Get tenant plan for feature gate (colección real de comercios)
+      const tenant = await findTenantById<{ plan?: string }>(tenantId, ["plan"])
       if (!tenant) {
         return res.status(404).json({ error: "Tenant not found" })
       }
@@ -227,7 +227,7 @@ export function customersRouter(): Router {
       const { customerId } = req.params
 
       // Feature gate: orders history requires CRM (premium)
-      const tenant = await TenantModel.findById(tenantId).lean()
+      const tenant = await findTenantById<{ plan?: string }>(tenantId, ["plan"])
       if (!tenant) {
         return res.status(404).json({ error: "Tenant not found" })
       }

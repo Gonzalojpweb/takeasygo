@@ -1,7 +1,8 @@
 import { Router } from "express"
-import { MenuModel, TenantModel } from "@takeasygo/db"
+import { MenuModel } from "@takeasygo/db"
 import { flattenMenuSnapshot, type RawMenu } from "@takeasygo/business"
 import mongoose from "mongoose"
+import { findTenantById } from "../services/tenant-lookup"
 
 // ============================================================================
 // Menu Router — serves flattened menu snapshot for POS
@@ -31,7 +32,7 @@ export function menuRouter(): Router {
       }
       const [menus, tenant] = await Promise.all([
         MenuModel.find(menuQuery).lean(),
-        TenantModel.findById(tenantId).select("halfAndHalf").lean(),
+        findTenantById<{ halfAndHalf?: { pricing?: string } }>(tenantId, ["halfAndHalf"]),
       ])
 
       // Mitad y mitad con la regla de cobro del comercio (la más cara, promedio

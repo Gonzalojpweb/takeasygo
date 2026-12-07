@@ -11,9 +11,10 @@ const mocks = vi.hoisted(() => ({ menus: [] as unknown[], tenant: null as unknow
 
 vi.mock("@takeasygo/db", () => ({
   MenuModel: { find: () => ({ lean: async () => mocks.menus }) },
-  TenantModel: { findById: () => ({ select: () => ({ lean: async () => mocks.tenant }) }) },
 }))
 
+// 06/12/2026: el comercio se lee de la colección real (services/tenant-lookup).
+vi.mock("../src/services/tenant-lookup", () => ({ findTenantById: async () => mocks.tenant }))
 import { menuRouter } from "../src/routes/menu"
 
 const TENANT = "6500000000000000000000aa"

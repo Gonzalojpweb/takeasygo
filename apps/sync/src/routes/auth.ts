@@ -18,10 +18,11 @@ import {
 } from "../middleware/rate-limiter"
 import { denyJti } from "../auth/jtiDenylist"
 import { disconnectSocketsByJti } from "../socket/registry"
-import { UserModel, LocationModel, TenantModel, PosCredentialModel } from "@takeasygo/db"
+import { UserModel, LocationModel, PosCredentialModel } from "@takeasygo/db"
 import { grantLocation, membershipGrant, posMultiBrandEnabled } from "../auth/org-pos-access"
 import type { OrgGrant } from "@takeasygo/business"
 import type { Role } from "@takeasygo/types"
+import { findTenantById } from "../services/tenant-lookup"
 
 export const authRouter = Router()
 
@@ -89,7 +90,8 @@ async function buildProfile(
   locationId: string | null | undefined
 ): Promise<SessionProfile> {
   const [tenant, location] = await Promise.all([
-    TenantModel.findById(tenantId).select("name vertical moduleOverrides flags").lean().catch(() => null),
+    // Colección real de comercios (TenantModel lee «sync_tenants», vacía).
+    findTenantById(tenantId, ["name", "vertical", "moduleOverrides", "flags"]).catch(() => null),
     locationId
       ? LocationModel.findOne({ _id: locationId, tenantId }).select("name").lean().catch(() => null)
       : Promise.resolve(null),

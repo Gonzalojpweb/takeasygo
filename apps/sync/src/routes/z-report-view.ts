@@ -1,5 +1,6 @@
 import { Router } from "express"
-import { ZReportRecordModel, TenantModel } from "@takeasygo/db"
+import { ZReportRecordModel } from "@takeasygo/db"
+import { findTenantById } from "../services/tenant-lookup"
 
 // ============================================================================
 // Z Report Shareable — Vista web del cierre de caja
@@ -59,7 +60,7 @@ export function zReportViewRouter(): Router {
       let tenantName = "Restaurante"
       let tenantLogo: string | undefined
       try {
-        const tenant = await TenantModel.findById(record.tenantId).lean()
+        const tenant = await findTenantById(record.tenantId, ["name", "branding.logoUrl"])
         if (tenant) {
           tenantName = (tenant as any).name ?? tenantName
           tenantLogo = (tenant as any).branding?.logoUrl
