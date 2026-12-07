@@ -1,6 +1,7 @@
 'use client'
 
-import { matchesSearch, searchPredicate } from '@takeasygo/business/browser'
+import { comboboxKey, matchesSearch, prepareSearch, runSearch, searchPredicate } from '@takeasygo/business/browser'
+import { Highlight } from '@/components/search/SearchCombobox'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import LargeGroupEditor, { LargeGroupSummary, type SoldOutContext, type UploadContext } from '@/components/admin/menu/LargeGroupEditor'
 import { isLargeGroup } from '@/lib/menu/sold-out-options'
@@ -372,6 +373,29 @@ export default function MenuManager({ locations, menus, tenantSlug, userRole, ca
     const pred = searchPredicate(globalSearch, universe)
     return { item: (it: any) => pred(fields(it)), name: (n: string) => pred([n]) }
   }, [globalSearch, localCategories])
+
+  // 06/12/2026: sugerencias del buscador del Menú (elegir una filtra la carta a ese plato).
+  const [menuSuggestOpen, setMenuSuggestOpen] = useState(false)
+  const [menuSuggestActive, setMenuSuggestActive] = useState(-1)
+  const menuSuggestions = useMemo(() => {
+    if (!globalSearch.trim()) return [] as Array<{ item: any; categoryName: string }>
+    const flat = (localCategories || []).flatMap((c: any) => [
+      ...(c.items || []).map((item: any) => ({ item, categoryName: c.name })),
+      ...(c.subcategories || []).flatMap((sub: any) => (sub.items || []).map((item: any) => ({ item, categoryName: `${c.name} · ${sub.name}` }))),
+    ])
+    return runSearch(
+      prepareSearch(flat, (e) => [e.item?.name, ...((e.item?.tags || []) as string[]).map((t) => ({ text: t, weight: 0.6 })), { text: e.categoryName, weight: 0.5 }]),
+      globalSearch,
+      { limit: 6 },
+    ).map((h) => h.item)
+  }, [globalSearch, localCategories])
+  function pickMenuSuggestion(i: number) {
+    const s = menuSuggestions[i]
+    if (!s) return
+    setGlobalSearch(s.item.name)
+    setMenuSuggestOpen(false)
+    setMenuSuggestActive(-1)
+  }
 
   // Auto-expand categories when searching
   useEffect(() => {
@@ -1050,12 +1074,29 @@ export default function MenuManager({ locations, menus, tenantSlug, userRole, ca
                 setExpandedCategories(expandedBeforeSearchRef.current)
               }
               setGlobalSearch(e.target.value)
+              setMenuSuggestOpen(true)
+              setMenuSuggestActive(e.target.value.trim() ? 0 : -1)
             }}
             onFocus={() => {
               if (globalSearch === '') {
                 expandedBeforeSearchRef.current = [...expandedCategories]
               }
+              setMenuSuggestOpen(true)
             }}
+            onBlur={() => setTimeout(() => setMenuSuggestOpen(false), 150)}
+            onKeyDown={e => {
+              const open = menuSuggestOpen && menuSuggestions.length > 0 && globalSearch.trim().length > 0
+              const r = comboboxKey({ open, active: menuSuggestActive, count: menuSuggestions.length, hasQuery: globalSearch.length > 0 }, e.key)
+              if (r.handled) { e.preventDefault(); e.stopPropagation() }
+              setMenuSuggestOpen(r.state.open)
+              setMenuSuggestActive(r.state.active)
+              if (r.effect === 'select') pickMenuSuggestion(r.state.active)
+              if (r.effect === 'clear') { setExpandedCategories(expandedBeforeSearchRef.current); setGlobalSearch('') }
+            }}
+            role="combobox"
+            aria-expanded={menuSuggestOpen && menuSuggestions.length > 0}
+            aria-controls="menu-search-sugerencias"
+            aria-autocomplete="list"
             className="w-full bg-white border-2 border-border/80 focus:border-primary/40 text-foreground text-sm font-medium rounded-2xl pl-10 sm:pl-12 pr-10 sm:pr-12 py-3 sm:py-3.5 outline-none shadow-sm transition-all"
           />
           {globalSearch && (
@@ -1089,6 +1130,23 @@ export default function MenuManager({ locations, menus, tenantSlug, userRole, ca
                 })()} resultados
               </span>
             </>
+          )}
+          {menuSuggestOpen && globalSearch.trim() && menuSuggestions.length > 0 && (
+            <ul id="menu-search-sugerencias" role="listbox" aria-label="Sugerencias" className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-2xl border-2 border-border bg-white p-1 shadow-lg">
+              {menuSuggestions.map((sug, i) => (
+                <li
+                  key={String(sug.item._id ?? i)}
+                  role="option"
+                  aria-selected={i === menuSuggestActive}
+                  onMouseDown={e => { e.preventDefault(); pickMenuSuggestion(i) }}
+                  onMouseEnter={() => setMenuSuggestActive(i)}
+                  className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 text-sm ${i === menuSuggestActive ? 'bg-muted' : ''}`}
+                >
+                  <Highlight text={String(sug.item.name ?? '')} query={globalSearch} className="truncate font-semibold" />
+                  <span className="shrink-0 truncate text-xs text-muted-foreground">{sug.categoryName}</span>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       )}

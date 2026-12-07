@@ -7,6 +7,7 @@ import { isCoarsePointer } from "../../utils/touch"
 import { menuThumbUrl } from "../../utils/images"
 import { largeOptionGroups } from "../../utils/option-availability"
 import { OptionAvailabilitySheet } from "./OptionAvailabilitySheet"
+import { Highlight } from "./Highlight"
 import type { ProductConfigDraft } from "./ProductConfigSheet"
 import { findByCode, presetForVariant } from "../../utils/catalog-scan"
 
@@ -114,11 +115,13 @@ interface TileProps {
   pauseMode: boolean
   showImages: boolean
   searching: boolean
+  /** 06/12/2026: texto buscado (se resalta en el nombre). */
+  query?: string
   promoPercent: number | null
   onPick: (index: number, product: Product) => void
 }
 
-const ProductTile = memo(function ProductTile({ product, index, marked, tapN, pauseMode, showImages, searching, promoPercent, onPick }: TileProps) {
+const ProductTile = memo(function ProductTile({ product, index, marked, tapN, pauseMode, showImages, searching, query, promoPercent, onPick }: TileProps) {
   const price = formatCurrency(product.price)
   return (
     <button
@@ -132,7 +135,7 @@ const ProductTile = memo(function ProductTile({ product, index, marked, tapN, pa
       aria-label={`${product.name}, ${price}${product.isAvailable ? "" : `, ${unavailableLabel(product)}`}${product.modifiers?.length ? ", con opciones" : ""}`}
     >
       {showImages && <TileThumb product={product} />}
-      <span className="psel-tile-name">{product.name}</span>
+      <span className="psel-tile-name">{searching && query ? <Highlight text={product.name} query={query} /> : product.name}</span>
       {!product.isAvailable && (
         <span className={`psel-tile-status psel-tile-status--${product.unavailableReason ?? "manual"}`}>{unavailableLabel(product)}</span>
       )}
@@ -533,6 +536,7 @@ export const ProductSelector = memo(function ProductSelector({
               pauseMode={pauseMode}
               showImages={showImages}
               searching={Boolean(query)}
+              query={query}
               promoPercent={promoPercentOf ? promoPercentOf(product) || null : null}
               onPick={onPick}
             />

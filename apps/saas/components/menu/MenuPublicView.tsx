@@ -24,6 +24,7 @@ import { TakeawayItemCard } from '@/components/menu/items/TakeawayItemCard'
 import { resolveCategoryLayout, resolveSubcategoryLayout, findAnchorCategoryId, type CategoryLayout } from '@/lib/menu-layout'
 import { storefrontPresetFor, catalogCategoryDefaultsToGrid, isShopStorefront, storefrontBaseFor } from '@/lib/storefront/templates'
 import { searchShopItems, type ShopSearchHit } from '@/lib/storefront/search'
+import { StoreSearchBox } from '@/components/storefront/StoreSearchBox'
 import { FLAGS, isFlagEnabled } from '@/lib/feature-flags'
 import PointsStickyBar from '@/components/menu/PointsStickyBar'
 import { saveClubPhoneForCheckout } from '@/lib/cart-restore-client'
@@ -1387,6 +1388,7 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
         action={action}
         {...catalogCardProps(item)}
         variant={shop ? 'shop' : undefined}
+        highlight={shopSearching ? shopQuery : undefined}
       />
     )
   }
@@ -1455,6 +1457,15 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
       isItemVisible,
     )
     : []
+  // Sugerencias del buscador (06/12/2026): elegir una abre el producto; «Ver
+  // todos» baja a la lista filtrada.
+  const searchResultsRef = useRef<HTMLElement | null>(null)
+  function pickSearchHit(hit: ShopSearchHit) {
+    openCustomizationModal(hit.item, hit.category?.customizationGroups ?? [])
+  }
+  function showAllSearchResults() {
+    searchResultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
   /** Destacados, promos, Club, más vendidos y combos: en la carta siempre; en la tienda solo en «Todo» sin búsqueda. */
   const showTopSections = (!shop && !cartaSearch) || (!activeShopCategory && !shopSearching)
   const visibleCategories = shop && activeShopCategory
@@ -1540,30 +1551,19 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
         {shop && (
           <div className="border-t" style={{ borderColor: primary + '15' }}>
             <div className="max-w-2xl mx-auto px-4 pt-3">
-              <div className="relative">
-                <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: text, opacity: 0.5 }} />
-                <input
-                  type="search"
-                  inputMode="search"
-                  enterKeyHint="search"
-                  value={shopQuery}
-                  onChange={e => setShopQuery(e.target.value)}
-                  placeholder={storefront.searchPlaceholder}
-                  aria-label={storefront.searchPlaceholder}
-                  className="w-full h-11 rounded-xl border pl-9 pr-10 text-base outline-none focus:ring-2"
-                  style={{ borderColor: primary + '30', backgroundColor: bg, color: text }}
-                />
-                {shopQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setShopQuery('')}
-                    aria-label="Borrar búsqueda"
-                    className="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full"
-                    style={{ color: text }}>
-                    <X size={16} />
-                  </button>
-                )}
-              </div>
+              <StoreSearchBox
+                value={shopQuery}
+                onChange={setShopQuery}
+                placeholder={storefront.searchPlaceholder}
+                hits={shopHits}
+                getName={(item) => tn(item, 'name', locale)}
+                getPrice={getItemPrice}
+                onPick={pickSearchHit}
+                onShowAll={showAllSearchResults}
+                primary={primary}
+                bg={bg}
+                text={text}
+              />
             </div>
             <nav aria-label={storefront.itemsLabel} className="overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
               <div className="flex gap-2 px-4 py-3 min-w-max max-w-2xl mx-auto">
@@ -1711,32 +1711,19 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
         {/* Carta de restaurantes: buscador arriba del contenido (no fijo, para no achicar la pantalla) */}
         {cartaSearch && (
           <div className="mb-6">
-            <div className="relative">
-              <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: text, opacity: 0.5 }} />
-              <input
-                type="search"
-                inputMode="search"
-                enterKeyHint="search"
-                autoComplete="off"
-                value={shopQuery}
-                onChange={e => setShopQuery(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Escape' && shopQuery) { e.preventDefault(); setShopQuery('') } }}
-                placeholder={locale === 'en' ? 'Search the menu' : 'Buscar en la carta'}
-                aria-label={locale === 'en' ? 'Search the menu' : 'Buscar en la carta'}
-                className="w-full h-11 rounded-xl border pl-9 pr-10 text-base outline-none focus:ring-2"
-                style={{ borderColor: primary + '30', backgroundColor: bg, color: text }}
-              />
-              {shopQuery && (
-                <button
-                  type="button"
-                  onClick={() => setShopQuery('')}
-                  aria-label="Borrar búsqueda"
-                  className="absolute right-1 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-full"
-                  style={{ color: text }}>
-                  <X size={16} />
-                </button>
-              )}
-            </div>
+            <StoreSearchBox
+              value={shopQuery}
+              onChange={setShopQuery}
+              placeholder={locale === 'en' ? 'Search the menu' : 'Buscar en la carta'}
+              hits={shopHits}
+              getName={(item) => tn(item, 'name', locale)}
+              getPrice={getItemPrice}
+              onPick={pickSearchHit}
+              onShowAll={showAllSearchResults}
+              primary={primary}
+              bg={bg}
+              text={text}
+            />
           </div>
         )}
 
@@ -1863,7 +1850,7 @@ export default function MenuPublicView({ tenant, location, menu, mode, groupSess
 
         {/* Tienda: resultados de la búsqueda */}
         {shopSearching && (
-          <section className="mb-8" aria-live="polite">
+          <section ref={searchResultsRef} className="mb-8 scroll-mt-44" aria-live="polite">
             <p className="mb-3 text-sm" style={{ color: text, opacity: 0.7 }}>
               {shopHits.length === 0
                 ? `No encontramos «${shopQuery.trim()}». Probá con otra palabra${activeShopCategory ? ' o buscá en «Todo»' : ''}.`

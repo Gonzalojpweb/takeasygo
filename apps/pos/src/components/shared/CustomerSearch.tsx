@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from "react"
+import { comboboxKey } from "@takeasygo/business/browser"
+import { Highlight } from "./Highlight"
 import type { CustomerProfile } from "@takeasygo/types"
 import { useCustomers } from "../../hooks/useCustomers"
 
@@ -9,6 +11,7 @@ interface CustomerSearchProps {
 
 export function CustomerSearch({ onSelect, onClose }: CustomerSearchProps) {
   const [query, setQuery] = useState("")
+  const [active, setActive] = useState(-1)
   const { results, loading, search } = useCustomers()
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -47,11 +50,29 @@ export function CustomerSearch({ onSelect, onClose }: CustomerSearchProps) {
             className="search-input"
             placeholder="Nombre, teléfono o email..."
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); setActive(-1) }}
+            role="combobox"
+            aria-expanded={results.length > 0}
+            aria-controls="customer-search-results"
+            aria-autocomplete="list"
+            aria-activedescendant={active >= 0 ? `customer-search-${active}` : undefined}
+            // 06/12/2026: teclado común (↑↓ eligen, Enter toma, Esc borra y,
+            // sin texto, deja que el diálogo se cierre).
+            onKeyDown={(e) => {
+              const r = comboboxKey({ open: results.length > 0, active, count: results.length, hasQuery: query.length > 0 }, e.key)
+              if (r.effect === "close" || r.effect === "clear") {
+                e.preventDefault(); e.stopPropagation()
+                setQuery(""); setActive(-1)
+                return
+              }
+              if (r.handled) { e.preventDefault(); e.stopPropagation() }
+              setActive(r.state.active)
+              if (r.effect === "select" && results[r.state.active]) onSelect(results[r.state.active])
+            }}
           />
         </div>
 
-        <div className="search-results">
+        <div className="search-results" id="customer-search-results" role="listbox" aria-label="Clientes">
           {loading && (
             <div className="loading-state">
               <span className="spinner" />
@@ -65,14 +86,19 @@ export function CustomerSearch({ onSelect, onClose }: CustomerSearchProps) {
             </div>
           )}
 
-          {results.map((customer) => (
+          {results.map((customer, i) => (
             <div
               key={customer.id}
+              id={`customer-search-${i}`}
+              role="option"
+              aria-selected={i === active}
               className="search-result-item"
+              style={i === active ? { outline: "2px solid var(--accent, #6d28d9)", outlineOffset: -2 } : undefined}
+              onMouseEnter={() => setActive(i)}
               onClick={() => onSelect(customer)}
             >
               <div>
-                <div className="search-result-name">{customer.name}</div>
+                <div className="search-result-name"><Highlight text={customer.name} query={query} /></div>
                 <div className="search-result-detail">
                   {customer.phone ?? customer.email ?? `#${customer.id.slice(0, 8)}`}
                 </div>

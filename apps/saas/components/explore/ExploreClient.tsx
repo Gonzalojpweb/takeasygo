@@ -1,5 +1,6 @@
 'use client'
 
+import { prepareSearch, runSearch, searchPredicate, type SearchFieldInput } from '@takeasygo/business/browser'
 import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -39,6 +40,9 @@ const CityHome = dynamic(() => import('@/components/city/CityHome'), {
 })
 
 import OrdersView from './OrdersView'
+
+/** Campos buscables de un comercio en /app (nombre y tipos de cocina). */
+const restaurantSearchFields = (r: { name: string; cuisineTypes: string[] }): SearchFieldInput[] => [r.name, ...r.cuisineTypes.map((c) => ({ text: c, weight: 0.6 }))]
 
 const CategoriesModule = dynamic(
   () => import('./DiscoveryFeed/CategoriesModule').then(m => ({ default: m.CategoriesModule })),
@@ -425,6 +429,11 @@ function ExploreClientInner() {
     [restaurants]
   )
 
+  // Errores de tipeo solo si ningún comercio coincide exacto (criterio compartido).
+  const searchMatch = useMemo(
+    () => searchPredicate(searchQuery, restaurants.map(restaurantSearchFields)),
+    [searchQuery, restaurants],
+  )
   const filtered = useMemo(() => restaurants.filter(r => {
     // Cuisine filter (single select)
     if (activeCuisine && !r.cuisineTypes.includes(activeCuisine)) return false
@@ -445,14 +454,22 @@ function ExploreClientInner() {
           break
       }
     }
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase()
-      const matchName = r.name.toLowerCase().includes(q)
-      const matchCuisine = r.cuisineTypes.some(c => c.toLowerCase().includes(q))
-      if (!matchName && !matchCuisine) return false
-    }
+    // 06/12/2026: criterio compartido (sin tildes, por palabras, errores de tipeo).
+    if (searchQuery && !searchMatch(restaurantSearchFields(r))) return false
     return true
-  }), [restaurants, activeCuisine, activeFilters, searchQuery])
+  }), [restaurants, activeCuisine, activeFilters, searchQuery, searchMatch])
+
+  // Sugerencias del buscador: los 6 comercios que mejor coinciden (tocar uno lo abre).
+  const searchSuggestions = useMemo(() => {
+    if (!searchQuery.trim()) return []
+    return runSearch(prepareSearch(restaurants, restaurantSearchFields), searchQuery, { limit: 6 }).map(({ item: r }) => ({
+      id: r.id,
+      type: 'restaurant' as const,
+      name: r.name,
+      subtitle: r.cuisineTypes.slice(0, 2).join(' · ') || undefined,
+      imageUrl: r.logoUrl,
+    }))
+  }, [restaurants, searchQuery])
 
   const networkCount = useMemo(() => filtered.filter(r => r.type === 'network').length, [filtered])
   const listedCount = useMemo(() => filtered.filter(r => r.type === 'listed').length, [filtered])
@@ -590,6 +607,8 @@ function ExploreClientInner() {
               setActiveCuisine={setActiveCuisine}
               searchQuery={searchQuery}
               setSearchQuery={setSearchQuery}
+              searchResults={searchSuggestions}
+              onPickResult={(id) => { const r = restaurants.find((x) => x.id === id); if (r) handleNavigate(r) }}
             />
             <div className="flex-1 overflow-y-auto pb-28" style={{ backgroundColor: 'var(--tgo-surface-0)' }}>
             {filtered.length === 0 && (

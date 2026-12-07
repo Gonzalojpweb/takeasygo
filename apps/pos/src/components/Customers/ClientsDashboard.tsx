@@ -13,6 +13,7 @@ import {
 import { claimRedemption, lookupClubMember, type ClubLookup } from "../../services/club"
 import { closeKeyboardOnEnter } from "../../utils/touch"
 import { BackButton } from "../shared/BackButton"
+import { Highlight } from "../shared/Highlight"
 
 // ============================================================================
 // Contexto Clientes (Fase 4, 29/10/2026) — caja, encargado y admin
@@ -202,7 +203,7 @@ export function ClientsDashboard() {
               <button key={c.customerId} type="button" className={`config-printer${selected?.customerId === c.customerId ? " selected" : ""}`} onClick={() => { void select(c) }}>
                 <span className={`config-dot ${c.isLoyaltyMember ? "ok" : "unknown"}`} aria-hidden />
                 <span className="config-printer-main">
-                  <b>{c.name || "Sin nombre"}</b>
+                  <b>{c.name ? <Highlight text={c.name} query={query} /> : "Sin nombre"}</b>
                   <small>{c.totalOrders} pedidos · última {fmtDate(c.lastOrderAt)}</small>
                 </span>
                 <span className="config-chips">{c.isLoyaltyMember && <span className="config-chip">Club</span>}</span>

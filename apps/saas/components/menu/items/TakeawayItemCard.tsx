@@ -8,6 +8,7 @@ import { cn, cloudinaryUrl, cloudinaryBlurUrl } from '@/lib/utils'
 import type { CategoryLayout } from '@/lib/menu-layout'
 import LikeBadge from '@/components/menu/LikeBadge'
 import { ItemImageFallback } from './ItemImageFallback'
+import { Highlight } from '@/components/search/SearchCombobox'
 
 interface Props {
   layout: CategoryLayout
@@ -41,6 +42,8 @@ interface Props {
    * tarjeta de la carta, sin cambios.
    */
   variant?: 'menu' | 'shop'
+  /** 06/12/2026: texto buscado, para resaltarlo en el nombre (sin tildes ni mayúsculas). */
+  highlight?: string
 }
 
 const ars = (cents: number) => `$${toPesos(cents).toLocaleString('es-AR')}`
@@ -48,8 +51,9 @@ const ars = (cents: number) => `$${toPesos(cents).toLocaleString('es-AR')}`
 /** Tarjeta de producto del menú takeaway / delivery / business, en lista, grilla o carrusel. */
 export function TakeawayItemCard({
   layout, name, description, imageUrl, isVeg, tags, likesCount, price, clubPrice, promoPrice,
-  primary, borderStyle, logoUrl, onOpen, action, brand, fromPrice = false, fallbackIcon = 'dish', variant = 'menu',
+  primary, borderStyle, logoUrl, onOpen, action, brand, fromPrice = false, fallbackIcon = 'dish', variant = 'menu', highlight,
 }: Props) {
+  const title = highlight ? <Highlight text={name} query={highlight} /> : name
   const KindIcon = fallbackIcon === 'product' ? Package : fallbackIcon === 'service' ? Sparkles : UtensilsCrossed
   const fromLabel = fromPrice ? <span className="text-[11px] opacity-60">Desde</span> : null
   const brandLine = brand ? <p className="text-[10px] font-bold uppercase tracking-wider opacity-60 leading-none mb-1">{brand}</p> : null
@@ -94,7 +98,7 @@ export function TakeawayItemCard({
         )}
         <div className="flex-1 min-w-0">
           {brandLine}
-          <p className="font-semibold text-base">{name}</p>
+          <p className="font-semibold text-base">{title}</p>
           {description && <p className="text-sm opacity-70 line-clamp-2 mt-0.5">{description}</p>}
           <div className="flex items-center gap-1.5 mt-1 flex-wrap">
             {priceBlock}
@@ -146,7 +150,7 @@ export function TakeawayItemCard({
         </div>
         <div className="flex flex-1 flex-col p-3">
           {brandLine}
-          <p className="text-sm font-semibold leading-snug line-clamp-2">{name}</p>
+          <p className="text-sm font-semibold leading-snug line-clamp-2">{title}</p>
           <div className="mt-auto flex items-end justify-between gap-1 pt-2">
             <div className="flex min-w-0 flex-col">
               {(clubPrice || (promoPrice && promoPrice.original > promoPrice.discounted)) && (
@@ -188,7 +192,7 @@ export function TakeawayItemCard({
           {isVeg
             ? <Leaf size={11} className="flex-shrink-0" style={{ color: '#22c55e' }} />
             : <KindIcon size={11} className="flex-shrink-0" style={{ color: primary + '60' }} />}
-          <p className={cn('font-semibold leading-tight', carousel ? 'text-sm line-clamp-2' : 'text-base')}>{name}</p>
+          <p className={cn('font-semibold leading-tight', carousel ? 'text-sm line-clamp-2' : 'text-base')}>{title}</p>
         </div>
         {description && (
           <p className={cn('opacity-70 line-clamp-2 mb-1.5', carousel ? 'text-xs' : 'text-sm')}>{description}</p>

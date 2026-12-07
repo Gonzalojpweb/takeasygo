@@ -1,5 +1,6 @@
 'use client'
 
+import { searchPredicate } from '@takeasygo/business/browser'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
@@ -176,12 +177,11 @@ export default function OperationsBoard<T extends BoardItem>({
 
   // Filter items
   const locationIdField = locationConfig?.locationIdField || 'locationId'
+  // 06/12/2026: criterio compartido (sin tildes, por palabras; errores de
+  // tipeo solo si nada coincide exacto). Sin búsqueda o sin campos: todo pasa.
+  const boardMatch = searchPredicate(searchTerm, searchConfig ? items.map(i => searchConfig.getSearchFields(i) || []) : [])
   const filteredItems = items.filter(item => {
-    const matchSearch = !searchTerm || searchConfig
-      ? (searchConfig?.getSearchFields(item) || []).some(field =>
-          field.toLowerCase().includes(searchTerm.toLowerCase())
-        )
-      : true
+    const matchSearch = !searchTerm.trim() || !searchConfig || boardMatch(searchConfig.getSearchFields(item) || [])
 
     const matchLocation = !locationConfig || activeLocation === 'all'
       ? true

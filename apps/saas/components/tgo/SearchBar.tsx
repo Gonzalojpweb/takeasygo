@@ -31,6 +31,8 @@ import {
 // el usuario ya debería ver caminos para descubrir.
 
 import { Chip } from './Chip'
+import { comboboxKey } from '@takeasygo/business/browser'
+import { Highlight } from '@/components/search/SearchCombobox'
 import { useHaptic } from '@/components/tgo/useHaptic'
 
 // ── Sugerencias por defecto ──────────────────────────────────────────────────
@@ -98,6 +100,7 @@ export default function SearchBar({
 }: SearchBarProps) {
   const [query, setQuery] = useState(controlledValue ?? '')
   const [isFocused, setIsFocused] = useState(false)
+  const [active, setActive] = useState(-1)
   const inputRef = useRef<HTMLInputElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const haptic = useHaptic()
@@ -130,7 +133,9 @@ export default function SearchBar({
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const val = e.target.value
       setQuery(val)
-      if (val.length > 0) onSearch?.(val)
+      setActive(-1)
+      // 06/12/2026: también al borrar (antes la lista quedaba filtrada con lo viejo).
+      onSearch?.(val)
     },
     [onSearch]
   )
@@ -146,16 +151,28 @@ export default function SearchBar({
 
   const handleClear = useCallback(() => {
     setQuery('')
+    setActive(-1)
+    onSearch?.('')
     inputRef.current?.focus()
-  }, [])
+  }, [onSearch])
 
+  // Teclado común de TakeasyGO (comboboxKey): ↑↓ recorren los resultados,
+  // Enter elige el marcado (o busca), Esc cierra / borra.
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' && query.trim()) {
-        onSearch?.(query.trim())
+      const open = isFocused && results.length > 0
+      if (e.key === 'Enter' && (!open || active < 0)) {
+        if (query.trim()) onSearch?.(query.trim())
+        return
       }
+      const r = comboboxKey({ open, active, count: results.length, hasQuery: query.length > 0 }, e.key)
+      if (r.handled) { e.preventDefault(); e.stopPropagation() }
+      setActive(r.state.active)
+      if (r.effect === 'select' && results[r.state.active]) { haptic.selection(); onSelect?.(results[r.state.active]) }
+      if (r.effect === 'close') { setIsFocused(false); inputRef.current?.blur() }
+      if (r.effect === 'clear') { setQuery(''); onSearch?.('') }
     },
-    [query, onSearch]
+    [query, onSearch, isFocused, results, active, onSelect, haptic]
   )
 
   // Group results by type
@@ -422,7 +439,9 @@ export default function SearchBar({
                     <button
                       key={r.id}
                       onClick={() => { haptic.selection(); onSelect?.(r) }}
+                      onMouseEnter={() => setActive(results.indexOf(r))}
                       className="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-left hover:bg-[var(--tgo-surface-1)] transition-colors"
+                      style={results.indexOf(r) === active ? { backgroundColor: 'var(--tgo-surface-1)' } : undefined}
                     >
                       {r.imageUrl ? (
                         <img
@@ -458,7 +477,7 @@ export default function SearchBar({
                             fontWeight: 500,
                           }}
                         >
-                          {r.name}
+                          <Highlight text={r.name} query={query} />
                         </p>
                         {r.subtitle && (
                           <p

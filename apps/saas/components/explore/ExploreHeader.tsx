@@ -20,6 +20,9 @@ interface Props {
   setActiveCuisine: (c: string | null) => void
   searchQuery: string
   setSearchQuery: (q: string) => void
+  /** 06/12/2026: sugerencias mientras se escribe (comercios). */
+  searchResults?: Array<{ id: string; type: 'restaurant'; name: string; subtitle?: string; imageUrl?: string }>
+  onPickResult?: (id: string) => void
 }
 
 const FILTER_CHIPS = [
@@ -37,6 +40,8 @@ export default function ExploreHeader({
   setActiveCuisine,
   searchQuery,
   setSearchQuery,
+  searchResults = [],
+  onPickResult,
 }: Props) {
   const [showAddressSelector, setShowAddressSelector] = useState(false)
   const haptic = useHaptic()
@@ -79,6 +84,8 @@ export default function ExploreHeader({
           <SearchBar
             value={searchQuery}
             onSearch={(q) => setSearchQuery(q)}
+            results={searchResults}
+            onSelect={(r) => onPickResult?.(r.id)}
             showLocation={false}
             placeholder="¿Qué buscás hoy?"
           />
