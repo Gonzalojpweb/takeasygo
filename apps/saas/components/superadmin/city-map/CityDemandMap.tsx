@@ -154,9 +154,19 @@ export default function CityDemandMap({ values, max, cells, showCells, selectedZ
           setReady(true)
         })
         m.on('error', (e) => {
-          // Una tesela que falla no rompe el mapa; solo se avisa si no hay estilo.
-          if (!m.isStyleLoaded()) console.warn('[city-map] mapa:', e?.error?.message)
+          // Una tesela que falla no rompe el mapa; sin WebGL no llega a `load`.
+          const message = String(e?.error?.message ?? e?.error ?? '')
+          if (!m.loaded() && message.includes('WebGL') && !cancelled) setFailed(true)
+          console.warn('[city-map] mapa:', message)
         })
+        // 07/12/2026: el contenedor puede nacer en 0 mientras carga el CSS (o
+        // cambiar de tamaño con la grilla): el mapa se reacomoda solo.
+        const container = containerRef.current
+        if (typeof ResizeObserver !== 'undefined' && container) {
+          const observer = new ResizeObserver(() => m.resize())
+          observer.observe(container)
+          m.once('remove', () => observer.disconnect())
+        }
       } catch (err) {
         console.error('[city-map] no se pudo cargar el mapa:', err)
         if (!cancelled) setFailed(true)
@@ -202,7 +212,11 @@ export default function CityDemandMap({ values, max, cells, showCells, selectedZ
 
   return (
     <div className="relative h-[460px] w-full overflow-hidden rounded-2xl border border-border bg-muted/40">
-      <div ref={containerRef} className="absolute inset-0" />
+      {/* 07/12/2026: posición en línea a propósito. En producción el CSS de
+          MapLibre (.maplibregl-map { position: relative }) se carga después y
+          le ganaba a `absolute inset-0`: el mapa quedaba con 0 de alto y la
+          caja en blanco (mismo error que tuvo /app, ver components/city/city.css). */}
+      <div ref={containerRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
       {failed && (
         <div className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">No se pudo cargar el mapa.</div>
       )}
