@@ -14,6 +14,12 @@
 //   # ESCRITURA (requiere aprobación explícita de Gonzalo):
 //   MONGODB_URI=... ENCRYPTION_KEY=... node scripts/audit/mp-backfill-mpuserids.mjs --write
 //
+//   # Un solo comercio (07/12/2026):
+//   ... node scripts/audit/mp-backfill-mpuserids.mjs --tenant=<slug> [--write]
+//
+//   Con --write muestra la base destino y pide escribir CONFIRMAR antes de
+//   tocar nada. Solo escribe user_id (números); credenciales y split intactos.
+//
 // Reglas:
 //   - Solo llena campos NULL/AUSENTE. Nunca sobrescribe un mpUserId existente.
 //   - Nunca imprime tokens (completos ni parciales). Solo user_id y slug.
@@ -21,6 +27,7 @@
 //   - Rate limit suave: 300ms entre llamadas a /users/me.
 // ============================================================================
 import crypto from 'node:crypto'
+import readline from 'node:readline/promises'
 import mongoose from 'mongoose'
 
 const uri = process.env.MONGODB_URI
@@ -29,6 +36,7 @@ const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY
 if (!ENCRYPTION_KEY) { console.error('Falta ENCRYPTION_KEY.'); process.exit(1) }
 
 const WRITE = process.argv.includes('--write')
+const TENANT = (process.argv.find(a => a.startsWith('--tenant=')) ?? '').slice('--tenant='.length) || null
 const MODE = WRITE ? 'ESCRITURA' : 'DRY-RUN (sin escribir; usar --write para aplicar)'
 console.log(`[mp-backfill-mpuserids] Modo: ${MODE}`)
 
@@ -77,9 +85,16 @@ async function main() {
   await mongoose.connect(uri, { dbName: undefined })
   const db = mongoose.connection.db
   if (!db) throw new Error('No se pudo conectar a Mongo')
-  console.log(`[mp-backfill-mpuserids] DB: ${db.databaseName}`)
+  const host = (() => { try { return new URL(uri.replace(/^mongodb(\+srv)?:/, 'http:')).hostname } catch { return '?' } })()
+  console.log(`[mp-backfill-mpuserids] DB: ${db.databaseName} @ ${host}${TENANT ? ` · comercio: ${TENANT}` : ' · TODOS los comercios'}`)
+  if (WRITE) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+    const answer = await rl.question(`Vas a ESCRIBIR user_id de MercadoPago en ${db.databaseName} @ ${host}. Escribí CONFIRMAR para seguir: `)
+    rl.close()
+    if (answer.trim() !== 'CONFIRMAR') { console.log('Cancelado. No se escribió nada.'); await mongoose.disconnect(); return }
+  }
 
-  const tenants = await db.collection('tenants').find({}).toArray()
+  const tenants = await db.collection('tenants').find(TENANT ? { slug: TENANT } : {}).toArray()
   console.log(`[mp-backfill-mpuserids] Tenants: ${tenants.length}`)
 
   let planned = 0
@@ -149,7 +164,15 @@ async function main() {
     }
 
     if (WRITE && Object.keys(updates).length) {
-      await db.collection('tenants').updateOne({ _id: t._id }, { $set: updates })
+      // Guarda: las posiciones del arreglo tienen que seguir siendo las mismas
+      // cuentas que se leyeron (si alguien agregó o borró una, no se escribe).
+      const guard = { _id: t._id }
+      accounts.forEach((acc, i) => { guard[`mpAccounts.${i}._id`] = acc._id })
+      const res = await db.collection('tenants').updateOne(guard, { $set: updates })
+      if (res.matchedCount === 0) {
+        console.log(`  [SKIP] ${slug}: las cuentas cambiaron mientras corría; no se escribió. Volvé a correrlo.`)
+        continue
+      }
       written += Object.keys(updates).length
       console.log(`  [WRITE] ${slug}: ${Object.keys(updates).length} campo(s) actualizado(s)`)
     }

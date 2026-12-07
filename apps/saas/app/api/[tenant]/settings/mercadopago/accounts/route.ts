@@ -2,7 +2,9 @@ import { connectDB } from '@/lib/mongoose'
 import Tenant from '@/models/Tenant'
 import { encrypt } from '@/lib/crypto'
 import { NextRequest, NextResponse } from 'next/server'
-import { requireAdminRole } from '@/lib/apiAuth'
+import { getSessionUser, requireAdminRole } from '@/lib/apiAuth'
+import { findMpAccountById, isOAuthValid } from '@/lib/mercadopago'
+import { isSplitRequired } from '@/lib/mp-split-guard'
 import { enforcePermissionForRequest } from '@/lib/rbac'
 import { logAudit } from '@/lib/audit'
 
@@ -39,6 +41,7 @@ export async function GET(
       hasWebhookSecret: !!acc.webhookSecret,
       oauthIsConnected: !!acc.oauthIsConnected,
       oauthAuthorizedAt: acc.oauthAuthorizedAt,
+      oauthExpiresAt: acc.oauthExpiresAt ?? null,
       createdAt: acc.createdAt,
       mpUserId: acc.mpUserId ?? null,
       oauthMpUserId: acc.oauthMpUserId ?? null,
@@ -171,7 +174,15 @@ export async function PUT(
     const authError = await requireAdminRole(request, tenant._id.toString())
     if (authError) return authError
 
-    const { accountId } = await request.json()
+    // 07/12/2026: mismo permiso que crear, editar y borrar cuentas.
+    const permError = await enforcePermissionForRequest(request, {
+      tenant,
+      tenantId: tenant._id.toString(),
+      permission: 'payments.configure',
+    })
+    if (permError) return permError
+
+    const { accountId, force } = await request.json()
     if (!accountId) {
       return NextResponse.json({ error: 'accountId requerido' }, { status: 400 })
     }
@@ -180,6 +191,26 @@ export async function PUT(
     const targetAccount = tenant.mpAccounts?.find((a: any) => a._id?.toString() === accountId)
     if (!targetAccount) {
       return NextResponse.json({ error: 'Cuenta no encontrada' }, { status: 404 })
+    }
+
+    // 07/12/2026: con el candado del split, activar una cuenta sin split
+    // vigente pausaba MercadoPago en el acto (el comercio lo veía como
+    // «se desconfiguró»). Ahora se avisa ANTES y no se cambia nada: primero
+    // se conecta el split de esa cuenta y después se activa. Las credenciales
+    // y el split de las demás cuentas no se tocan. Solo el superadmin puede
+    // forzar el cambio (queda pausado hasta conectar).
+    const resolved = findMpAccountById(tenant, accountId)
+    if (isSplitRequired(tenant) && resolved && !isOAuthValid(resolved)) {
+      const sessionUser = await getSessionUser(request)
+      if (!(force === true && sessionUser?.role === 'superadmin')) {
+        return NextResponse.json(
+          {
+            error: `«${targetAccount.label}» todavía no tiene conectado el split de TakeasyGO. Conectalo con el botón «Conectar split» de esa cuenta y después activala. No se cambió nada: sigue cobrando la cuenta actual.`,
+            code: 'MP_SPLIT_NOT_CONNECTED',
+          },
+          { status: 409 }
+        )
+      }
     }
 
     // Atomic: deactivate ALL others, activate target

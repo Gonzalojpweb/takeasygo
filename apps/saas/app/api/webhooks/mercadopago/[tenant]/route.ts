@@ -24,6 +24,8 @@ import { findMpAccountById, getActiveMpAccount, resolveWebhookProcessAccount } f
 import type { ResolvedMpAccount } from '@/lib/mercadopago'
 import { isFlagEnabled, FLAGS } from '@/lib/feature-flags'
 import { captureCheckoutCompletedFromOrder } from '@/lib/events-server'
+import { getPlatformWebhookSecret } from '@/lib/mp-platform'
+import { sanitizeMpPayment } from '@/lib/mp-payment-sanitize'
 
 try {
   webpush.setVapidDetails(
@@ -178,6 +180,26 @@ function buildCandidateAccounts(
   return candidates
 }
 
+/**
+ * Lee el pago en MercadoPago con la primera cuenta que pueda verlo: token
+ * manual y, si no, el del split. Devuelve también la cuenta que lo leyó.
+ */
+async function fetchPaymentFromAccounts(accounts: ResolvedMpAccount[], mpPaymentId: string) {
+  for (const account of accounts) {
+    const tokens = [account.accessToken, account.oauthAccessToken].filter((t): t is string => !!t)
+    for (const enc of tokens) {
+      try {
+        const paymentClient = new Payment(new MercadoPagoConfig({ accessToken: decrypt(enc) }))
+        const paymentData = await paymentClient.get({ id: mpPaymentId })
+        if (paymentData?.id != null) return { paymentData, account }
+      } catch {
+        // este token no ve el pago (o no descifra): probar el siguiente
+      }
+    }
+  }
+  return null
+}
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ tenant: string }> }
@@ -256,7 +278,28 @@ export async function POST(
       }
     }
 
-    if (!sigValid || !accountForSecret) {
+    // ── 3b. Firma de la app de TakeasyGO (07/12/2026) ─────────────────────
+    //    Los cobros con split se crean con el token OAuth de la app de
+    //    TakeasyGO, y MercadoPago firma esas notificaciones con el secreto de
+    //    la APP (no con el del comercio). Antes se rechazaban todas. Con esta
+    //    firma no sabemos la cuenta: se resuelve más abajo leyendo el pago con
+    //    los tokens de las cuentas de ESTE comercio.
+    let platformSigned = false
+    if (!sigValid) {
+      try {
+        const platformSecret = await getPlatformWebhookSecret()
+        const result = verifyMercadoPagoSignature(signatureHeader, requestId, mpPaymentId, platformSecret)
+        if (result.valid) {
+          sigValid = true
+          sigTs = result.ts
+          platformSigned = true
+        }
+      } catch {
+        // sin secreto de plataforma configurado: se mantiene el rechazo
+      }
+    }
+
+    if (!sigValid || (!accountForSecret && !platformSigned)) {
       console.warn(`[Webhook MP][${traceId}] Firma inválida en todas las cuentas | tenant=${tenantSlug} | mpId=${mpPaymentId} | ip=${clientIp} | candidates=${candidates.map(c => c.accountId).join(',')}`)
       sendSecurityAlert(tenantSlug, 'Firma webhook inválida (todas las cuentas)', {
         mpPaymentId, ip: clientIp, candidateIds: candidates.map(c => c.accountId), traceId,
@@ -264,7 +307,7 @@ export async function POST(
       return NextResponse.json({ error: 'Firma invalida' }, { status: 401 })
     }
 
-    console.info(`[Webhook MP][${traceId}] Signature verified | tenant=${tenantSlug} | mpId=${mpPaymentId} | matchedAccount=${accountForSecret.accountId}`)
+    console.info(`[Webhook MP][${traceId}] Signature verified | tenant=${tenantSlug} | mpId=${mpPaymentId} | matchedAccount=${accountForSecret?.accountId ?? 'app-tgo'}`)
 
     // ── 2. Timestamp replay — ±5 min, antes de tocar DB ────────────────────
     if (sigTs) {
@@ -295,11 +338,22 @@ export async function POST(
     }
 
     // ── 6. Obtener data de Mercado Pago ─────────────────────────────────────
-    const accessToken = decrypt(accountForSecret.accessToken)
-    const client = new MercadoPagoConfig({ accessToken })
-    const paymentClient = new Payment(client)
-    const paymentData = await paymentClient.get({ id: mpPaymentId })
+    //    Firma de una cuenta: se lee con esa cuenta. Firma de la app TGO: se
+    //    prueba con las cuentas de este comercio (pista, activa, resto) hasta
+    //    que una lo encuentre. Un pago de otro comercio no se puede leer con
+    //    estos tokens, así que no se puede colar.
+    const fetched = await fetchPaymentFromAccounts(
+      accountForSecret ? [accountForSecret] : candidates,
+      mpPaymentId,
+    )
+    if (!fetched) {
+      console.warn(`[Webhook MP][${traceId}] Ninguna cuenta del comercio pudo leer el pago | tenant=${tenantSlug} | mpId=${mpPaymentId}`)
+      return NextResponse.json({ error: 'Pago no encontrado' }, { status: 500, headers: { 'Retry-After': '60' } })
+    }
+    const { paymentData } = fetched
+    accountForSecret = fetched.account
     const externalRef = paymentData.external_reference || ''
+    const safePayment = sanitizeMpPayment(paymentData)
 
     // ── 7. Registrar request-id para dedup futura ───────────────────────────
     if (requestId) {
@@ -418,7 +472,7 @@ export async function POST(
           { mpId: mpPaymentId, tenantId: tenant._id },
           {
             topic: body.type,
-            payload: paymentData,
+            payload: safePayment,
             processed: false
           },
           { upsert: true, new: true, session }
@@ -455,7 +509,7 @@ export async function POST(
 
           if (order) {
             order.payment.status = paymentData.status as any
-            order.payment.mercadopagoData = paymentData as any
+            order.payment.mercadopagoData = safePayment as any
             order.payment.mercadopagoId = mpPaymentId
 
             // ── Persist mpAccountId if Order doesn't have it yet (race condition fix) ──

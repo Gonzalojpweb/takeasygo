@@ -9,6 +9,7 @@ import { getAdminSession } from '@/lib/tenant-access'
 import SettingsForm from '@/components/admin/SettingsForm'
 import type { Types } from 'mongoose'
 import { getPageScope, sanitizeLocationForClient } from '@/lib/page-scope'
+import { sanitizeTenantForClient } from '@/lib/tenant-client-sanitize'
 
 interface LeanTenant {
   _id: Types.ObjectId
@@ -55,7 +56,7 @@ export default async function SettingsPage() {
     <div>
       <h1 className="text-white text-2xl font-bold mb-6">Configuración</h1>
       <SettingsForm
-        tenant={JSON.parse(JSON.stringify(tenant))}
+        tenant={sanitizeTenantForClient(tenant)}
         locations={JSON.parse(JSON.stringify(locations))}
         tenantSlug={tenantSlug || ''}
         plan={plan}

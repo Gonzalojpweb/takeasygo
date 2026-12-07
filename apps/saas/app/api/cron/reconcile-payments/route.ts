@@ -1,4 +1,5 @@
 import { connectDB } from '@/lib/mongoose'
+import { sanitizeMpPayment } from '@/lib/mp-payment-sanitize'
 import Order from '@/models/Order'
 import Tenant from '@/models/Tenant'
 import PaymentNotification from '@/models/PaymentNotification'
@@ -114,7 +115,7 @@ export async function GET(request: NextRequest) {
                     status: 'confirmed',
                     'payment.status': 'approved',
                     'payment.mercadopagoId': String(approvedPayment.id),
-                    'payment.mercadopagoData': approvedPayment as any,
+                    'payment.mercadopagoData': sanitizeMpPayment(approvedPayment) as any,
                     'statusTimestamps.confirmedAt': new Date(),
                   },
                 },
@@ -135,7 +136,7 @@ export async function GET(request: NextRequest) {
                 { mpId: String(approvedPayment.id), tenantId: tenant._id },
                 {
                   topic: 'payment',
-                  payload: approvedPayment,
+                  payload: sanitizeMpPayment(approvedPayment),
                   processed: true,
                   processedAt: new Date(),
                   orderId: order._id as any,

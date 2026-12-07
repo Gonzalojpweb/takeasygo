@@ -1,4 +1,5 @@
 import { connectDB } from '@/lib/mongoose'
+import { sanitizeMpPayment } from '@/lib/mp-payment-sanitize'
 import Order from '@/models/Order'
 import Reservation from '@/models/Reservation'
 import Location from '@/models/Location'
@@ -82,7 +83,7 @@ export async function GET(
             // Actualizar la orden
             order.payment.status = 'approved'
             order.payment.mercadopagoId = String(payment.id)
-            order.payment.mercadopagoData = payment as any
+            order.payment.mercadopagoData = sanitizeMpPayment(payment) as any
             order.status = 'confirmed'
             await order.save({ session })
 
@@ -94,7 +95,7 @@ export async function GET(
               { mpId: String(payment.id), tenantId: tenant._id },
               { 
                 topic: 'payment',
-                payload: payment,
+                payload: sanitizeMpPayment(payment),
                 processed: true,
                 processedAt: new Date(),
                 orderId: order._id as any,
@@ -141,7 +142,7 @@ export async function GET(
               { mpId: String(payment.id), tenantId: tenant._id },
               { 
                 topic: 'payment',
-                payload: payment,
+                payload: sanitizeMpPayment(payment),
                 processed: true,
                 processedAt: new Date(),
                 reservationId: res._id as any,

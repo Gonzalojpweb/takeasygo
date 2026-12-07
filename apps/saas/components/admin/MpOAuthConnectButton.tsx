@@ -1,16 +1,20 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Zap, CheckCircle2, AlertCircle, ExternalLink, RefreshCw } from 'lucide-react'
 
 interface Props {
   tenantSlug: string
   isConnected: boolean
   authorizedAt?: string | null
+  /** 07/12/2026: cuenta de mpAccounts a la que va el split. Sin esto, va a la activa. */
+  accountId?: string | null
+  /** Nombre de la cuenta (para el texto). */
+  accountLabel?: string | null
 }
 
 // Traduce el reason= que manda el callback a un mensaje accionable.
-function reasonMsg(reason: string | null): string {
+export function reasonMsg(reason: string | null): string {
   switch (reason) {
     case 'no_session':
       return 'Tu sesión no se mantuvo al volver de MercadoPago. Volvé a entrar en otra pestaña y reintentá.'
@@ -32,42 +36,33 @@ function reasonMsg(reason: string | null): string {
       return 'MercadoPago no devolvió el token de acceso. Volvé a intentarlo.'
     case 'db_save_failed':
       return 'Error guardando la autorización. Reintentá en unos minutos.'
+    case 'user_id_mismatch':
+      return 'Iniciaste sesión en MercadoPago con otra cuenta. Cerrá sesión en MercadoPago y autorizá con la MISMA cuenta de esas credenciales. No se cambió nada.'
+    case 'user_id_conflict':
+      return 'Esa cuenta de MercadoPago ya está conectada a otro comercio de TakeasyGO. Escribinos.'
+    case 'link_invalid':
+      return 'El link de autorización ya se usó o venció. Pedile uno nuevo a TakeasyGO.'
+    case 'encrypt_failed':
+      return 'No se pudo guardar la autorización de forma segura. No se cambió nada; reintentá en unos minutos.'
     default:
       return 'No se pudo autorizar el Split de Pagos. Volvé a intentarlo.'
   }
 }
 
-export default function MpOAuthConnectButton({ tenantSlug, isConnected: initialConnected, authorizedAt }: Props) {
-  const [connected, setConnected] = useState(initialConnected)
+export default function MpOAuthConnectButton({ tenantSlug, isConnected: initialConnected, authorizedAt, accountId, accountLabel }: Props) {
   const [connecting, setConnecting] = useState(false)
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-
-  // Check URL params for OAuth result feedback
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const result = params.get('mp_oauth')
-    const reason = params.get('reason')
-    if (result === 'success') {
-      setConnected(true)
-      // Clean URL
-      const url = new URL(window.location.href)
-      url.searchParams.delete('mp_oauth')
-      window.history.replaceState({}, '', url.toString())
-    } else if (result === 'error') {
-      setErrorMsg(reasonMsg(reason))
-      const url = new URL(window.location.href)
-      url.searchParams.delete('mp_oauth')
-      url.searchParams.delete('reason')
-      window.history.replaceState({}, '', url.toString())
-    }
-  }, [])
+  // El resultado de la autorización (?mp_oauth=) lo muestra MercadoPagoSettings,
+  // que siempre está en pantalla (este botón puede no estarlo).
+  const connected = initialConnected
 
   const handleConnect = () => {
     setConnecting(true)
     setErrorMsg(null)
     // Redirect to our connect endpoint which will redirect to MP OAuth
-    window.location.href = `/api/${tenantSlug}/admin/mp-oauth/connect`
+    const qs = accountId && accountId !== 'legacy' ? `?accountId=${encodeURIComponent(accountId)}` : ''
+    window.location.href = `/api/${tenantSlug}/admin/mp-oauth/connect${qs}`
   }
 
   if (connected) {
@@ -105,7 +100,7 @@ export default function MpOAuthConnectButton({ tenantSlug, isConnected: initialC
           <AlertCircle size={18} className="text-amber-600" />
         </div>
         <div>
-          <p className="text-sm font-bold text-amber-900">Split de pagos no activado</p>
+          <p className="text-sm font-bold text-amber-900">Split de pagos no activado{accountLabel ? ` · ${accountLabel}` : ''}</p>
           <p className="text-xs text-amber-700 font-medium mt-0.5 leading-relaxed">
             Para que TakeasyGO cobre su comisión automáticamente, necesitás autorizar el acceso a tu cuenta de MercadoPago.
             Es un proceso de un solo clic.

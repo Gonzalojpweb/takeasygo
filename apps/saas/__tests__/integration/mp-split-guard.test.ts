@@ -60,7 +60,7 @@ function account(label: string, isActive: boolean, oauth: boolean) {
 
 async function as(role: 'admin' | 'superadmin') {
   const u = await User.create({ name: role, email: `${role}-${Math.random().toString(36).slice(2, 7)}@t.test`, password: 'x'.repeat(20), phone: `+54911${Math.floor(Math.random() * 1e8)}`, role, tenantId: role === 'admin' ? tenant._id : null })
-  vi.mocked(auth).mockResolvedValue({ user: { id: String(u._id), role, email: u.email, tenantId: role === 'admin' ? String(tenant._id) : null, tenantSlug: role === 'admin' ? SLUG : null, assignedLocations: [] }, expires: '' } as never)
+  vi.mocked(auth).mockResolvedValue({ user: { id: String(u._id), role, email: u.email, tenantId: role === 'admin' ? String(tenant._id) : null, tenantSlug: role === 'admin' ? SLUG : null, assignedLocations: [], authProvider: 'credentials', mfa: role === 'superadmin' }, expires: '' } as never)
 }
 
 const fresh = async () => (await Tenant.findById(tenant._id).lean()) as never as Parameters<typeof splitOverview>[0] & { mpAccounts: Array<{ _id: mongoose.Types.ObjectId; oauthIsConnected: boolean; oauthAccessToken: string; accessToken: string; oauthRevokedAt?: Date | null }>; mpSplitGuard?: { locked: boolean | null } }

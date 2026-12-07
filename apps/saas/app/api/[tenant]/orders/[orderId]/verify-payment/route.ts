@@ -1,4 +1,5 @@
 import { connectDB } from '@/lib/mongoose'
+import { sanitizeMpPayment } from '@/lib/mp-payment-sanitize'
 import Order from '@/models/Order'
 import Tenant from '@/models/Tenant'
 import { decrypt } from '@/lib/crypto'
@@ -72,7 +73,7 @@ export async function GET(
 
     // Actualizar el status según la respuesta de Mercado Pago
     order.payment.status = paymentData.status as any
-    order.payment.mercadopagoData = paymentData as any
+    order.payment.mercadopagoData = sanitizeMpPayment(paymentData) as any
 
     if (paymentData.status === 'approved') {
       if (order.status === 'awaiting_payment') {

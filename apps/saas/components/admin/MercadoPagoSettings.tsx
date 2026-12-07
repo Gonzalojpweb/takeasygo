@@ -1,15 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
-import { CheckCircle2, AlertCircle, ExternalLink, ShieldCheck, Key, Lock, Loader2, Plus, Trash2, Radio, Stethoscope } from 'lucide-react'
+import { CheckCircle2, AlertCircle, ExternalLink, ShieldCheck, Key, Lock, Loader2, Plus, Trash2, Radio, Stethoscope, Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-import MpOAuthConnectButton from './MpOAuthConnectButton'
+import MpOAuthConnectButton, { reasonMsg } from './MpOAuthConnectButton'
 
 interface MpAccount {
   _id: string
@@ -21,6 +21,7 @@ interface MpAccount {
   oauthIsConnected: boolean
   oauthAuthorizedAt?: string | null
   oauthExpiresAt?: string | null
+  oauthRevokedAt?: string | null
   createdAt: string
   mpUserId?: number | null
   oauthMpUserId?: number | null
@@ -65,6 +66,19 @@ function splitConnected(a: { oauthIsConnected?: boolean; oauthExpiresAt?: string
   return !!a.oauthIsConnected && (!a.oauthExpiresAt || new Date(a.oauthExpiresAt).getTime() > Date.now())
 }
 
+/**
+ * 07/12/2026: estado del split de cada cuenta. Cada cuenta guarda sus
+ * credenciales y su propio split: cambiar la activa no borra nada, pero solo
+ * cobra la que tiene el split vigente. Se muestra en cada fila para dejar
+ * todas listas ANTES de cambiar.
+ */
+function splitState(a: MpAccount): { label: string; tone: 'ok' | 'warn' | 'bad' } {
+  if (splitConnected(a)) return { label: 'Split conectado · lista para cobrar', tone: 'ok' }
+  if (a.oauthIsConnected && a.oauthExpiresAt) return { label: 'Split vencido · hay que reconectar', tone: 'bad' }
+  if (a.oauthRevokedAt) return { label: 'Se quitó el permiso en MercadoPago · hay que reconectar', tone: 'bad' }
+  return { label: 'Falta conectar el split', tone: 'warn' }
+}
+
 export default function MercadoPagoSettings({ tenantSlug, isConfigured, mpOAuth, mpAccounts = [], mpMode = 'shared', mpPerLocationEnabled = false, splitLocked = null }: Props) {
   // Candado del split: una vez conectado, lo administra TakeasyGO. El admin
   // no ve el botón de conexión ni puede borrar la cuenta conectada; si el
@@ -87,6 +101,19 @@ export default function MercadoPagoSettings({ tenantSlug, isConfigured, mpOAuth,
   // ── Edit existing account ──
   const [editLabel, setEditLabel] = useState('')
   const [editForm, setEditForm] = useState({ accessToken: '', publicKey: '', webhookSecret: '' })
+
+  // Resultado de la autorización de MercadoPago (?mp_oauth=success|error).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const result = params.get('mp_oauth')
+    if (!result) return
+    if (result === 'success') toast.success('Split conectado. Esa cuenta ya puede cobrar.')
+    else toast.error(reasonMsg(params.get('reason')), { duration: 12000 })
+    const url = new URL(window.location.href)
+    url.searchParams.delete('mp_oauth')
+    url.searchParams.delete('reason')
+    window.history.replaceState({}, '', url.toString())
+  }, [])
 
   // ── Verificar conexión (diagnóstico) ──
   const [verifyingId, setVerifyingId] = useState<string | null>(null)
@@ -131,11 +158,14 @@ export default function MercadoPagoSettings({ tenantSlug, isConfigured, mpOAuth,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ accountId }),
       })
-      if (!res.ok) throw new Error()
-      toast.success('Cuenta activada')
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || 'Error al activar cuenta')
+      }
+      toast.success('Cuenta activada. Las credenciales de las otras cuentas quedan guardadas.')
       router.refresh()
-    } catch {
-      toast.error('Error al activar cuenta')
+    } catch (err: any) {
+      toast.error(err.message || 'Error al activar cuenta', { duration: 10000 })
     } finally {
       setLoading(false)
     }
@@ -328,6 +358,12 @@ export default function MercadoPagoSettings({ tenantSlug, isConfigured, mpOAuth,
         {mpAccounts.length > 0 && (
           <div className="space-y-3">
             <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground/60">Cuentas configuradas</p>
+            {mpAccounts.length > 1 && (
+              <p className="text-[11px] text-muted-foreground">
+                Cada cuenta guarda sus credenciales y su split. Cambiar la cuenta activa no borra nada ni pide las credenciales de nuevo.
+                {splitRequired && ' Para poder activarla, la cuenta tiene que tener el split conectado.'}
+              </p>
+            )}
             {mpAccounts.map(acc => (
               <div key={acc._id} className={cn(
                 "flex items-center gap-3 p-4 rounded-2xl border-2 transition-all",
@@ -339,6 +375,8 @@ export default function MercadoPagoSettings({ tenantSlug, isConfigured, mpOAuth,
                   onClick={() => !acc.isActive && handleActivate(acc._id)}
                   disabled={loading || acc.isActive}
                   className="shrink-0"
+                  aria-label={acc.isActive ? `${acc.label} es la cuenta activa` : `Activar ${acc.label}`}
+                  title={acc.isActive ? 'Cuenta activa' : splitRequired && !splitConnected(acc) ? 'Conectá el split de esta cuenta antes de activarla' : 'Activar esta cuenta'}
                 >
                   <Radio
                     size={18}
@@ -370,6 +408,14 @@ export default function MercadoPagoSettings({ tenantSlug, isConfigured, mpOAuth,
                     })()}
                     {acc.isActive && ' · Activa'}
                   </p>
+                  {(() => {
+                    const st = splitState(acc)
+                    return (
+                      <p className={cn('text-[10px] font-semibold', st.tone === 'ok' ? 'text-emerald-600' : st.tone === 'warn' ? 'text-amber-600' : 'text-red-600')}>
+                        {st.label}
+                      </p>
+                    )
+                  })()}
                   {(acc.mpUserId != null || acc.oauthMpUserId != null) && (
                     <p className="text-[10px] text-muted-foreground/50">
                       {acc.mpUserId != null && <>Token manual: MP #{acc.mpUserId}</>}
@@ -399,6 +445,15 @@ export default function MercadoPagoSettings({ tenantSlug, isConfigured, mpOAuth,
                     : <Stethoscope size={12} />}
                   Verificar
                 </button>
+                {!splitConnected(acc) && (
+                  <a
+                    href={`/api/${tenantSlug}/admin/mp-oauth/connect?accountId=${encodeURIComponent(acc._id)}`}
+                    title="Autorizar el split de TakeasyGO en esta cuenta (iniciá sesión en MercadoPago con ESTA cuenta)"
+                    className="flex items-center gap-1 rounded-lg bg-[#009EE3]/10 px-2 py-1.5 text-[11px] font-bold text-[#007bb5] hover:bg-[#009EE3]/20"
+                  >
+                    <Zap size={11} /> Conectar split
+                  </a>
+                )}
                 {splitRequired && splitConnected(acc) && (
                   <span className="flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-700" title="Conectada al split de TakeasyGO: la administra TakeasyGO">
                     <Lock size={10} /> Split
@@ -640,8 +695,10 @@ export default function MercadoPagoSettings({ tenantSlug, isConfigured, mpOAuth,
           ) : (
             <MpOAuthConnectButton
               tenantSlug={tenantSlug}
-              isConnected={mpOAuth?.isConnected ?? false}
-              authorizedAt={mpOAuth?.authorizedAt}
+              isConnected={activeAccount ? splitConnected(activeAccount) : (mpOAuth?.isConnected ?? false)}
+              authorizedAt={activeAccount ? activeAccount.oauthAuthorizedAt : mpOAuth?.authorizedAt}
+              accountId={activeAccount?._id ?? null}
+              accountLabel={activeAccount?.label ?? null}
             />
           )}
           <button
