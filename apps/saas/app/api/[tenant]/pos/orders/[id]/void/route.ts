@@ -137,6 +137,9 @@ export const POST = posRoute<{ tenant: string; id: string }>('orders.pay', async
   {
     const { releasePosOrderBenefit } = await import('@/lib/network/engine')
     await releasePosOrderBenefit(updated as never, { paid: true, actorName: 'POS (venta anulada)' })
+    // Canjes del Club de la venta anulada: puntos y cupo vuelven.
+    const { revertPosRewardsForOrder } = await import('@/lib/club/pos-rewards')
+    await revertPosRewardsForOrder(updated as never, 'Venta anulada en el POS')
   }
 
   // Devoluciones (idempotentes por posId `void:<parte>`).

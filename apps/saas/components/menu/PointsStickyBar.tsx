@@ -29,7 +29,7 @@ interface Props {
  */
 export default function PointsStickyBar({ tenantSlug, memberPoints, locationId, visible, anchorRef, primary, bg, text, zIndex = 30 }: Props) {
   const router = useRouter()
-  const { items, loading } = useStoreItems(tenantSlug)
+  const { items, loading } = useStoreItems(tenantSlug, locationId)
   const [top, setTop] = useState(0)
 
   useEffect(() => {

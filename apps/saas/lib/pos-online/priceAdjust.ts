@@ -120,6 +120,7 @@ export function applyPriceAdjust(
       if (String(item._id) !== meta.lineId) return item
       found = true
       if (item.comboComponent) throw PosError.validation('El precio de un combo se cambia en el combo, no en sus componentes')
+      if ((item as { itemType?: string }).itemType === 'reward') throw PosError.validation('Un canje del Club va a $0: no se le cambia el precio')
       const unitCents = input.valueCents - listUnitOf(item)
       if (unitCents <= 0) {
         throw PosError.validation('El precio nuevo tiene que ser mayor al de la carta. Para cobrar menos usá un descuento.')

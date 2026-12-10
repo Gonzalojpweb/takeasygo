@@ -3,6 +3,13 @@ import mongoose, { Schema, Document } from 'mongoose'
 export type StoreItemCategory = 'food' | 'drink' | 'merch' | 'experience'
 export type StoreItemTier = 'none' | 'bronze' | 'silver' | 'gold'
 
+export interface IStoreItemDelivers {
+  menuItemId: mongoose.Types.ObjectId | null
+  menuItemName: string | null
+  variantName: string | null
+  quantity: number
+}
+
 export interface IStoreItem extends Document {
   tenantId?: mongoose.Types.ObjectId
   locationId?: mongoose.Types.ObjectId | null  // Per-location store: null = available at all locations
@@ -31,6 +38,16 @@ export interface IStoreItem extends Document {
   // al menos minItemPurchases veces antes de poder canjear
   linkedMenuItemIds: mongoose.Types.ObjectId[]
   minItemPurchases: number  // 0 = sin requisito de recurrencia
+
+  /**
+   * Qué entrega el premio (10/12/2026). Con un plato/producto de la carta, la
+   * línea «CANJE» del pedido lo lleva y el inventario descuenta su receta o su
+   * mercadería; si el producto no está disponible en la sede, el premio no se
+   * ofrece. menuItemId null = nada físico (experiencia, descuento): no
+   * descuenta inventario. La carta es por sede: si el id no está en la carta
+   * de la sede, se busca por nombre (menuItemName).
+   */
+  delivers?: IStoreItemDelivers | null
   
   // Categorización
   category: StoreItemCategory
@@ -140,6 +157,19 @@ const StoreItemSchema = new Schema<IStoreItem>(
       default: 0,
       min: [0, 'El mínimo de compras no puede ser negativo'],
       description: 'Cantidad mínima de compras de linkedMenuItemIds requerida (0 = sin requisito)',
+    },
+
+    delivers: {
+      type: new Schema(
+        {
+          menuItemId: { type: Schema.Types.ObjectId, default: null },
+          menuItemName: { type: String, default: null, trim: true, maxlength: 200 },
+          variantName: { type: String, default: null, trim: true, maxlength: 120 },
+          quantity: { type: Number, default: 1, min: 1, max: 20 },
+        },
+        { _id: false }
+      ),
+      default: null,
     },
 
     category: {

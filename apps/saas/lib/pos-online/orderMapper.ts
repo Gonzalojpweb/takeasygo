@@ -49,6 +49,12 @@ export interface PosOrderItemInput {
   notes?: string
   /** Curso (Fase C): entrada / principal / postre. */
   course?: ItemCourse
+  /**
+   * Canje del Club (10/12/2026): línea «CANJE» a $0. { storeItemId } = canje
+   * nuevo con puntos del socio (`clubPhone` de la orden); { redemptionId,
+   * code } = canje hecho en la app. Lo valida lib/club/pos-rewards.
+   */
+  reward?: { storeItemId?: string; redemptionId?: string; code?: string }
 }
 
 export interface PosOrderInput {
@@ -63,6 +69,8 @@ export interface PosOrderInput {
   items: PosOrderItemInput[]
   /** Piloto 06/11: tiempos que esperan la marcha del mozo (lista explícita). */
   holdCourses?: ItemCourse[]
+  /** Celular del socio que canjea puntos en esta ronda (líneas con reward.storeItemId). */
+  clubPhone?: string
 }
 
 export interface PosOrderWriteContext {
@@ -117,7 +125,12 @@ export interface SaasOrderDraft {
 
 export interface SaasOrderItemDraft {
   menuItemId: mongoose.Types.ObjectId | null
-  itemType: 'menuItem' | 'combo'
+  itemType: 'menuItem' | 'combo' | 'reward'
+  /** Canje del Club (10/12/2026): premio y canje de la línea «CANJE». */
+  storeItemId?: mongoose.Types.ObjectId | null
+  redemptionId?: mongoose.Types.ObjectId | null
+  selectedVariant?: { name: string; price: number; variantId?: string } | null
+  promotionTitle?: string | null
   comboId?: string
   comboInstanceId?: string
   comboName?: string
@@ -277,6 +290,30 @@ export function toSaasOrderItem(item: PosOrderItemInput): SaasOrderItemDraft {
     throw PosError.validation(`Item "${item.name}": curso inválido`)
   }
   const course = item.course ?? null
+
+  // Canje del Club: siempre $0, sin extras ni combo. El server completa el
+  // producto y el canje (lib/club/pos-rewards) antes de guardar.
+  if (item.reward) {
+    if (basePrice !== 0 || extraPrice !== 0 || item.comboInstanceId) {
+      throw PosError.validation(`Canje "${item.name}": va a $0 y sin extras`)
+    }
+    return {
+      menuItemId: toMenuItemId(item.productId),
+      itemType: 'reward',
+      categoryName: '',
+      name: item.name,
+      description: '',
+      shortDescription: '',
+      basePrice: 0,
+      extraPrice: 0,
+      price: 0,
+      quantity,
+      subtotal: 0,
+      customizations: [],
+      notes,
+      course,
+    }
+  }
 
   const isComboParent = Boolean(item.comboInstanceId) && !item.comboComponent
   return {
@@ -554,6 +591,7 @@ export function toPosOrder(doc: {
           }
         : {}),
       productId: i.menuItemId?.toString() ?? i.comboId ?? '',
+      ...(i.itemType === 'reward' ? { itemType: 'reward' as const, ...(i.redemptionId ? { reward: { redemptionId: String(i.redemptionId) } } : {}) } : {}),
       ...(i.comboInstanceId
         ? { comboId: i.comboId, comboInstanceId: i.comboInstanceId, comboName: i.comboName, ...(i.comboComponent ? { comboComponent: true } : {}) }
         : {}),

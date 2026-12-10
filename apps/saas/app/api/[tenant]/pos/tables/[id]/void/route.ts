@@ -195,6 +195,9 @@ export const POST = posRoute<{ tenant: string; id: string }>('tables.service', a
   {
     const { releasePosOrderBenefit } = await import('@/lib/network/engine')
     for (const round of cancelled) await releasePosOrderBenefit(round as never, { paid: false, actorName: 'POS (mesa anulada)' })
+    // Canjes del Club de las rondas anuladas: puntos y cupo vuelven.
+    const { revertPosRewardsForOrder } = await import('@/lib/club/pos-rewards')
+    for (const round of cancelled) await revertPosRewardsForOrder(round as never, 'Mesa anulada en el POS')
   }
 
   // ── Inventario: revertir la venta y registrar la merma ───────────────────

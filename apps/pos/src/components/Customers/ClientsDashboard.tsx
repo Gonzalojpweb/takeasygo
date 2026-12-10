@@ -11,6 +11,7 @@ import {
   type CustomerSearchResult,
 } from "../../services/customers-api"
 import { claimRedemption, lookupClubMember, type ClubLookup } from "../../services/club"
+import { createOrder, recordPayments, settleToDelivered } from "../../services/order"
 import { closeKeyboardOnEnter } from "../../utils/touch"
 import { BackButton } from "../shared/BackButton"
 import { Highlight } from "../shared/Highlight"
@@ -100,13 +101,34 @@ export function ClientsDashboard() {
     }
   }, [jwt, lookupClub])
 
+  // 10/12/2026: entregar un canje de la app crea una venta de mostrador a $0
+  // con la línea «CANJE»: sale la comanda, el inventario descuenta el producto
+  // y queda en la caja. Si el premio no tiene línea (versión vieja), se marca
+  // entregado como antes.
   const deliver = useCallback(async (id: string) => {
     if (!tenantId) return
     const code = (codes[id] ?? "").trim()
     if (!code) return flash("error", "Pedile al cliente el código del canje")
+    const redemption = club?.redemptions.find((r) => r.id === id)
+    if (redemption && redemption.available === false) return flash("error", "El producto de este premio no está disponible hoy: entregalo otro día")
     setBusy(true)
     try {
-      await claimRedemption(tenantId, id, code)
+      if (redemption?.line) {
+        const orderId = crypto.randomUUID()
+        await createOrder(tenantId, `mostrador-${Date.now()}`, [{
+          productId: redemption.line.productId,
+          name: redemption.line.name,
+          quantity: redemption.line.quantity,
+          unitPrice: 0,
+          total: 0,
+          itemType: "reward",
+          reward: { redemptionId: id, code },
+        }], undefined, undefined, { id: orderId, status: "confirmed" })
+        await recordPayments(tenantId, orderId, [{ id: `zero:${orderId}`, method: "cash", amount: 0 }], `Canje ${redemption.item}`)
+        await settleToDelivered(tenantId, orderId, jwt)
+      } else {
+        await claimRedemption(tenantId, id, code)
+      }
       flash("success", "Canje entregado")
       if (clubPhone) await lookupClub(clubPhone)
     } catch (err) {
@@ -114,7 +136,7 @@ export function ClientsDashboard() {
     } finally {
       setBusy(false)
     }
-  }, [tenantId, codes, clubPhone, lookupClub, flash])
+  }, [tenantId, codes, club, jwt, clubPhone, lookupClub, flash])
 
   const submitNew = useCallback(async () => {
     if (!jwt) return

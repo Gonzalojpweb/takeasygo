@@ -5,6 +5,8 @@ import StoreItem from '@/models/StoreItem'
 import { hashPhone } from '@/lib/crypto'
 import { expireStoreRedemption } from '@/lib/store-redemptions'
 import { PosError } from './errors'
+import { codeRedemptionLine, posRewardCatalog, type PosRewardOption } from '@/lib/club/pos-rewards'
+import { loadLocationMenu } from '@/lib/club/reward-delivery'
 import type { PosContext } from './tenantContext'
 
 // ============================================================================
@@ -39,7 +41,7 @@ export async function clubLookup(ctx: Pick<PosContext, 'tenantId' | 'locationId'
   const member = await LoyaltyMember.findOne(memberFilter(ctx, hashPhone(digits)))
     .select('name locationId loyalty.points loyalty.tier')
     .lean<MemberLean>()
-  if (!member) return { member: null, redemptions: [] }
+  if (!member) return { member: null, redemptions: [], rewards: [] as PosRewardOption[], canRedeem: false, maxRewardsPerOrder: 0 }
 
   const now = new Date()
   const pending = await StoreRedemption.find({
@@ -49,6 +51,8 @@ export async function clubLookup(ctx: Pick<PosContext, 'tenantId' | 'locationId'
     $and: [
       { $or: [{ expiresAt: null }, { expiresAt: { $exists: false } }, { expiresAt: { $gt: now } }] },
       { $or: [{ locationId: new mongoose.Types.ObjectId(ctx.locationId) }, { locationId: null }, { locationId: { $exists: false } }] },
+      // Los canjes de un pedido online se entregan con ese pedido, no acá.
+      { source: { $nin: ['checkout', 'pos'] } },
     ],
   })
     .sort({ createdAt: 1 })
@@ -59,17 +63,27 @@ export async function clubLookup(ctx: Pick<PosContext, 'tenantId' | 'locationId'
     .select('name')
     .lean<{ _id: mongoose.Types.ObjectId; name: string }[]>()
   const itemName = new Map(items.map((i) => [String(i._id), i.name]))
+  // 10/12/2026: línea «CANJE» lista para cargar en la venta + premios que el
+  // socio puede canjear hoy con sus puntos.
+  const menu = pending.length ? await loadLocationMenu(ctx.tenantId, ctx.locationId) : null
+  const lines = await Promise.all(pending.map((r) => codeRedemptionLine(ctx, r.storeItemId, menu)))
+  const catalog = await posRewardCatalog(ctx, member)
 
   return {
+    canRedeem: catalog.enabled,
+    maxRewardsPerOrder: catalog.maxPerOrder,
+    rewards: catalog.rewards,
     member: {
       id: String(member._id),
       name: member.name,
       points: member.loyalty?.points ?? 0,
       tier: member.loyalty?.tier ?? null,
     },
-    redemptions: pending.map((r) => ({
+    redemptions: pending.map((r, i) => ({
       id: String(r._id),
       item: itemName.get(String(r.storeItemId)) ?? 'Premio',
+      line: lines[i]?.line ?? null,
+      available: lines[i]?.available ?? false,
       pointsUsed: r.pointsUsed,
       expiresAt: r.expiresAt ?? null,
       createdAt: r.createdAt,

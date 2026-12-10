@@ -40,6 +40,11 @@ export const POST = posRoute('orders.write', async (ctx, { id }) => {
   }
 
   const body = await readPosBody(ctx.request)
+  // Canje del Club: solo en una ronda nueva (POST /pos/orders), donde se
+  // valida el socio y se descuentan los puntos.
+  if ((body as { reward?: unknown }).reward) {
+    throw PosError.validation('El canje del Club se carga en una ronda nueva, no sobre una ya enviada')
+  }
   // Forma e interna primero (400), después el catálogo vigente (409).
   const item = toSaasOrderItem(body as unknown as PosOrderItemInput)
   const products = await loadPosCatalog(ctx.tenantId, ctx.locationId)

@@ -10,8 +10,11 @@ export type StoreRedemptionStatus = 'pending' | 'claimed' | 'expired' | 'cancell
  * - 'checkout': el premio viaja con el pedido (línea $0 en `Order.items`).
  *   Los puntos se descuentan al aprobar el pago y el canje NO expira: se cierra
  *   al entregar el pedido. Si el pedido se cancela, se revierte junto con él.
+ * - 'pos': canje hecho en el local desde el POS (10/12/2026). Los puntos se
+ *   descuentan al cargar la línea «CANJE» y el canje nace entregado
+ *   (claimed). Si la línea se quita o la venta se anula, vuelven.
  */
-export type StoreRedemptionSource = 'checkout' | 'standalone'
+export type StoreRedemptionSource = 'checkout' | 'standalone' | 'pos'
 
 export interface IStoreRedemption extends Document {
   tenantId: mongoose.Types.ObjectId
@@ -98,7 +101,7 @@ const StoreRedemptionSchema = new Schema<IStoreRedemption>(
 
     source: {
       type: String,
-      enum: ['checkout', 'standalone'],
+      enum: ['checkout', 'standalone', 'pos'],
       default: 'standalone',
       index: true,
     },
@@ -179,7 +182,7 @@ StoreRedemptionSchema.pre('validate', function () {
   // El canje que viaja con el pedido NO vence: vive mientras el pedido esté
   // pendiente y se cierra al entregarlo. Ponerle un plazo fijo generaba
   // canjes "vencidos" con puntos ya descontados cuando el pago tardaba.
-  if (this.source === 'checkout') {
+  if (this.source === 'checkout' || this.source === 'pos') {
     this.expiresAt = null
     return
   }

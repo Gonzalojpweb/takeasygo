@@ -12,17 +12,43 @@ export interface ClubMember {
   tier: string | null
 }
 
+/** Línea «CANJE» tal como viaja en la ronda (la arma el server). */
+export interface ClubRewardLine {
+  name: string
+  quantity: number
+  productId: string
+}
+
 export interface ClubRedemption {
   id: string
   item: string
   pointsUsed: number
   expiresAt: string | null
   createdAt: string
+  /** 10/12/2026: línea para cargarlo en la venta; null = premio borrado. */
+  line?: ClubRewardLine | null
+  /** false = el producto que entrega no está disponible hoy. */
+  available?: boolean
+}
+
+/** Premio que el socio puede canjear con puntos en esta sede (10/12/2026). */
+export interface ClubRewardOption {
+  storeItemId: string
+  name: string
+  pointsCost: number
+  imageUrl: string | null
+  line: ClubRewardLine
+  affordable: boolean
+  tierOk: boolean
 }
 
 export interface ClubLookup {
   member: ClubMember | null
   redemptions: ClubRedemption[]
+  /** Canje en el local habilitado por el comercio (Club con tienda). */
+  canRedeem?: boolean
+  maxRewardsPerOrder?: number
+  rewards?: ClubRewardOption[]
 }
 
 export function lookupClubMember(tenantId: string, phone: string): Promise<ClubLookup> {

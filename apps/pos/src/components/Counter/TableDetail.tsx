@@ -126,6 +126,9 @@ export function TableDetail({ table, activity, orders, now, reservation, onVoidI
                         <span className="tdetail-line-name">
                           <CourseChip course={item.course} />
                           {item.name}
+                          {item.itemType === "reward" && (
+                            <span className="ml-1.5 rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-700" title="Canje del Club a $0">CANJE</span>
+                          )}
                         </span>
                         {item.modifiers && item.modifiers.length > 0 && <span className="review-mods">{item.modifiers.map((m) => m.name).join(" · ")}</span>}
                         {item.notes && <span className="review-note">{item.notes}</span>}
@@ -142,13 +145,13 @@ export function TableDetail({ table, activity, orders, now, reservation, onVoidI
                       </div>
                       <span className="tdetail-line-price">{formatCurrency(item.total)}</span>
                       <span className="tdetail-line-actions">
-                        {onDiscountItem && item.lineId && !paidRound && (
+                        {onDiscountItem && item.lineId && !paidRound && item.itemType !== "reward" && (
                           <button type="button" className={`tdetail-icon tdetail-icon--green${item.discount ? " active" : ""}`} onClick={() => onDiscountItem(order, item)} aria-label={`Descuento en ${item.name}`} title="Descuento">
                             <Percent size={16} aria-hidden />
                           </button>
                         )}
                         {/* La promo automática de la carta se reemplaza; un descuento manual no (el server lo rechaza). */}
-                        {onPriceItem && item.lineId && !paidRound && !item.comboComponent && (!item.discount || item.discount.reason === "promotion") && (
+                        {onPriceItem && item.lineId && !paidRound && !item.comboComponent && item.itemType !== "reward" && (!item.discount || item.discount.reason === "promotion") && (
                           <button type="button" className={`tdetail-icon tdetail-icon--green${item.priceAdjust ? " active" : ""}`} onClick={() => onPriceItem(order, item)} aria-label={`Otro precio para ${item.name}`} title="Otro precio (app externa)">
                             <Tags size={16} aria-hidden />
                           </button>

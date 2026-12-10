@@ -532,6 +532,18 @@ export interface OrderItem {
   /** Une las líneas de UN combo vendido: dos combos iguales son dos instancias. */
   comboInstanceId?: string
   itemType?: "menuItem" | "promotion" | "reward" | "combo"
+  /**
+   * Canje del Club (10/12/2026): línea «CANJE» a $0. Al cargarla el POS manda
+   * { storeItemId } (canje nuevo con puntos) o { redemptionId, code } (canje
+   * hecho en la app); el server devuelve { redemptionId }.
+   */
+  reward?: OrderItemReward
+}
+
+export interface OrderItemReward {
+  storeItemId?: string
+  redemptionId?: string
+  code?: string
 }
 
 export interface OrderItemDiscount {

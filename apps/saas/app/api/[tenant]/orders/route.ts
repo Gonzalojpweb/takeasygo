@@ -74,6 +74,7 @@ import { getMpAccountForLocation } from '@/lib/mercadopago'
 import { MP_PAUSED_CUSTOMER_MESSAGE, canChargeWithMercadoPago, isSplitRequired } from '@/lib/mp-split-guard'
 import { catalogLineFields } from '@/lib/catalog/order-line'
 import { connectivityState, LOCATION_OFFLINE_MESSAGE } from '@/lib/connectivity'
+import { resolveRewardDelivery } from '@/lib/club/reward-delivery'
 
 try {
   webpush.setVapidDetails(
@@ -2041,10 +2042,23 @@ export async function POST(
       rewardAdvanceAmount = rewardAdvanceApplied ? Math.abs(projectedBalance) : 0
 
       // Resolver datos completos de los ítems de premio
+      // 10/12/2026: qué entrega cada premio en la carta de ESTA sede. Si el
+      // producto no está disponible, el canje no entra (antes de tocar stock).
+      const rewardMenu = (menu as any).toObject?.() ?? menu
+      const rewardStoreItems: any[] = []
       for (const reward of validation.resolved) {
         const storeItem = await StoreItem.findById(reward.storeItemId).lean() as any
         if (!storeItem) continue
-
+        const delivery = resolveRewardDelivery(storeItem.delivers, rewardMenu)
+        if (delivery.kind === 'missing' || (delivery.kind === 'item' && !delivery.available)) {
+          return NextResponse.json(
+            { error: `El premio «${storeItem.name}» no está disponible hoy en esta sede.` },
+            { status: 409 }
+          )
+        }
+        rewardStoreItems.push({ reward, storeItem, delivery })
+      }
+      for (const { reward, storeItem, delivery } of rewardStoreItems) {
         // Descontar stock si es limitado
         if (typeof storeItem.stock === 'number' && storeItem.stock > 0) {
           await StoreItem.updateOne(
@@ -2062,22 +2076,28 @@ export async function POST(
           cashValue: storeItem.cashValue ?? null,
         })
 
-        // Agregar como item del pedido a $0
+        // Agregar como item del pedido a $0. Con producto de la carta, la línea
+        // lo lleva: la cocina ve qué preparar y el inventario lo descuenta.
+        const deliversItem = delivery.kind === 'item' ? delivery : null
         resolvedItems.push({
-          menuItemId: null,
+          menuItemId: deliversItem ? new mongoose.Types.ObjectId(deliversItem.menuItemId) : null,
           promotionId: null,
           storeItemId: storeItem._id,
           itemType: 'reward',
-          categoryName: '',
-          name: storeItem.name,
+          categoryName: deliversItem?.categoryName ?? '',
+          name: deliversItem ? deliversItem.name : storeItem.name,
           description: (storeItem as any).description || '',
           basePrice: 0,
           extraPrice: 0,
           price: 0,
-          quantity: 1,
+          quantity: deliversItem?.quantity ?? 1,
           subtotal: 0,
           customizations: [],
-          printRole: 'kitchen',
+          ...(deliversItem?.variant
+            ? { selectedVariant: { name: deliversItem.variant.name, price: 0, ...(deliversItem.variant.variantId ? { variantId: deliversItem.variant.variantId } : {}) } }
+            : {}),
+          promotionTitle: `Canje: ${storeItem.name}`,
+          printRole: deliversItem?.printRole ?? 'kitchen',
           addedFrom: null,
           hasCategoryDiscount: false,
         })
