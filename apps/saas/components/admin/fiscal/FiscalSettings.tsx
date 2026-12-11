@@ -98,6 +98,11 @@ export default function FiscalSettings({ tenantSlug }: { tenantSlug: string }) {
     items: {},
   })
   const [openCategory, setOpenCategory] = useState<string | null>(null)
+  // Hay cambios del formulario sin guardar (punto de venta, ambiente, datos).
+  // Cargar el certificado, generar el pedido o probar la conexión recargan el
+  // perfil desde el servidor: sin guardar antes, lo tipeado se perdía y la
+  // prueba fallaba con «Cargá el punto de venta» (reportado el 10/12/2026).
+  const [dirty, setDirty] = useState(false)
 
   const api = `/api/${tenantSlug}/admin/fiscal`
 
@@ -106,6 +111,7 @@ export default function FiscalSettings({ tenantSlug }: { tenantSlug: string }) {
     const body = await res.json()
     if (!res.ok) throw new Error(body.error ?? 'No se pudieron cargar los datos')
     setProfile(body.profile)
+    setDirty(false)
     setReadiness(body.readiness)
     setLocations(body.locations)
     setMenus(body.menus)
@@ -126,10 +132,13 @@ export default function FiscalSettings({ tenantSlug }: { tenantSlug: string }) {
     )
   }
 
-  const set = <K extends keyof Profile>(key: K, value: Profile[K]) => setProfile((p) => (p ? { ...p, [key]: value } : p))
+  const set = <K extends keyof Profile>(key: K, value: Profile[K]) => {
+    setProfile((p) => (p ? { ...p, [key]: value } : p))
+    setDirty(true)
+  }
   const posFor = (locationId: string) => profile.pointsOfSale.find((p) => p.locationId === locationId)?.number ?? ''
 
-  const saveProfile = async (enabled = profile.enabled) => {
+  const saveProfile = async (enabled = profile.enabled, silent = false): Promise<boolean> => {
     setSaving(true)
     try {
       const res = await fetch(api, {
@@ -164,12 +173,22 @@ export default function FiscalSettings({ tenantSlug }: { tenantSlug: string }) {
       }
       setProfile(body.profile)
       setReadiness(body.readiness)
-      toast.success(enabled ? 'Facturación activa' : 'Datos guardados')
+      setDirty(false)
+      if (!silent) toast.success(enabled ? 'Facturación activa' : 'Datos guardados')
+      return true
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'No se pudo guardar')
+      return false
     } finally {
       setSaving(false)
     }
+  }
+
+  /** Guarda lo pendiente antes de una acción que recarga el perfil del servidor. */
+  const saveIfDirty = async () => {
+    if (!dirty) return
+    const ok = await saveProfile(profile.enabled, true)
+    if (!ok) throw new Error('Primero corregí y guardá los datos del formulario')
   }
 
   const run = async (key: string, fn: () => Promise<void>) => {
@@ -185,6 +204,7 @@ export default function FiscalSettings({ tenantSlug }: { tenantSlug: string }) {
 
   const generateCsr = () =>
     run('csr', async () => {
+      await saveIfDirty()
       const res = await fetch(`${api}/csr`, { method: 'POST' })
       const body = await res.json()
       if (!res.ok) throw new Error(body.error ?? 'No se pudo generar el pedido')
@@ -204,6 +224,7 @@ export default function FiscalSettings({ tenantSlug }: { tenantSlug: string }) {
 
   const uploadCertificate = () =>
     run('cert', async () => {
+      await saveIfDirty()
       const res = await fetch(`${api}/certificate`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -218,6 +239,7 @@ export default function FiscalSettings({ tenantSlug }: { tenantSlug: string }) {
 
   const testConnection = () =>
     run('test', async () => {
+      await saveIfDirty()
       const res = await fetch(`${api}/test`, { method: 'POST' })
       const body = await res.json()
       await load()
@@ -402,11 +424,20 @@ export default function FiscalSettings({ tenantSlug }: { tenantSlug: string }) {
                         }
                       : p
                   )
+                  setDirty(true)
                 }}
               />
             </label>
           ))}
         </div>
+        {dirty && (
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+            <span className="text-sm font-medium text-amber-700">Hay cambios sin guardar.</span>
+            <button type="button" className={primaryBtn} disabled={saving} onClick={() => saveProfile()}>
+              {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Guardar punto de venta
+            </button>
+          </div>
+        )}
       </section>
 
       {/* ── 2b. Contingencia CAEA (Fase 6) ─────────────────────── */}
