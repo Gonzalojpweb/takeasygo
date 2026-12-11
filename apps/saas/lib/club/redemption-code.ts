@@ -35,7 +35,9 @@ export function redemptionDynamicCode(secretB32: string, nowMs = Date.now()): { 
 }
 
 export function redemptionPayload(redemptionId: string, redemptionCode: string, code: string): { qr: string; manual: string } {
-  return { qr: `${REDEMPTION_QR_PREFIX}:${redemptionId}:${code}`, manual: `${redemptionRef(redemptionCode)}-${code}` }
+  // En mayúsculas: el QR usa el modo alfanumérico (0-9, A-Z, «:») y queda con
+  // menos módulos, más fácil de leer desde una pantalla.
+  return { qr: `${REDEMPTION_QR_PREFIX}:${redemptionId.toUpperCase()}:${code}`, manual: `${redemptionRef(redemptionCode)}-${code}` }
 }
 
 export type RedemptionCredential =
@@ -50,7 +52,9 @@ export type RedemptionCredential =
 export function parseRedemptionCredential(raw: unknown): RedemptionCredential | null {
   if (typeof raw !== 'string') return null
   const s = raw.trim().toUpperCase()
-  let m = /^TGOC:([0-9A-F]{24}):(\d{6})$/.exec(s)
+  // El separador «:» se acepta cambiado o ausente: una lectora USB configurada
+  // con otra distribución de teclado lo tipea como «Ñ», «;» u otro carácter.
+  let m = /^TGOC[^0-9A-F]?([0-9A-F]{24})[^0-9]?(\d{6})$/.exec(s)
   if (m) return { kind: 'qr', redemptionId: m[1].toLowerCase(), code: m[2] }
   m = /^TGO-([A-Z0-9]{4})-([A-Z0-9]{4})$/.exec(s)
   if (m) return { kind: 'fixed', redemptionCode: `TGO-${m[1]}-${m[2]}` }

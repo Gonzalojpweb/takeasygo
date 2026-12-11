@@ -45,14 +45,16 @@ export function ClubRequestsPanel({ tenantId, jwt, onClose, onCount }: Props) {
   const scanRef = useRef<HTMLInputElement>(null)
   const online = typeof navigator === "undefined" ? true : navigator.onLine
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<ClubRequestsInbox | null> => {
     setLoading(true)
     try {
       const data = await fetchClubRequests(tenantId)
       setInbox(data)
       onCount?.(data.arrived.length)
+      return data
     } catch (err) {
       setMessage({ kind: "error", text: errorText(err, "No se pudieron cargar los canjes") })
+      return null
     } finally {
       setLoading(false)
     }
@@ -103,11 +105,12 @@ export function ClubRequestsPanel({ tenantId, jwt, onClose, onCount }: Props) {
     if (!code) return
     try {
       const { id } = await resolveClubCode(tenantId, code)
-      const request = inbox?.arrived.find((r) => r.id === id) ?? inbox?.saved.find((r) => r.id === id)
-      if (!request) {
-        await load()
-        return flash("error", "Ese canje no está en la bandeja de esta sede")
-      }
+      const find = (box: ClubRequestsInbox | null | undefined) =>
+        box?.arrived.find((r) => r.id === id) ?? box?.saved.find((r) => r.id === id)
+      // El cliente pudo llegar después del último refresco: se busca otra vez
+      // en la bandeja recién pedida antes de dar error.
+      const request = find(inbox) ?? find(await load())
+      if (!request) return flash("error", "Ese canje no está en la bandeja de esta sede")
       await validate(request, code)
     } catch (err) {
       flash("error", errorText(err, "No se pudo leer el código"))

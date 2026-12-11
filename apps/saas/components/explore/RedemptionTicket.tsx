@@ -175,8 +175,11 @@ export default function RedemptionTicket({ tenantSlug, redemptionId, memberName,
       {stage === 'arrived' && (
         <>
           {memberName && <p className="mb-2 text-xl font-black" style={{ color: 'var(--tgo-text-primary)' }}>{memberName}</p>}
-          <div className="mx-auto mb-2 w-fit p-3" style={{ borderRadius: 'var(--tgo-radius-xl)', border: '2px solid var(--tgo-border)', backgroundColor: '#fff' }}>
-            {code ? <QRCodeSVG value={code.qr} size={220} /> : <div className="flex h-[220px] w-[220px] items-center justify-center"><Loader2 className="animate-spin" /></div>}
+          {/* Fondo blanco fijo (también en modo oscuro), zona de silencio de
+              4 módulos y corrección M: se lee desde la pantalla con brillo
+              bajo o reflejos. */}
+          <div className="mx-auto mb-2 w-fit p-1" style={{ borderRadius: 'var(--tgo-radius-xl)', border: '2px solid var(--tgo-border)', backgroundColor: '#fff' }}>
+            {code ? <QRCodeSVG value={code.qr} size={240} level="M" marginSize={4} bgColor="#ffffff" fgColor="#000000" /> : <div className="flex h-[240px] w-[240px] items-center justify-center"><Loader2 className="animate-spin" /></div>}
           </div>
           {code && (
             <>

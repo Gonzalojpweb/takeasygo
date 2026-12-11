@@ -32,7 +32,18 @@ describe('QR dinámico del canje', () => {
 
   it('el código manual usa la referencia del código fijo', () => {
     expect(redemptionRef(CODE)).toBe('AB12CD34')
-    expect(redemptionPayload(ID, CODE, '654321')).toEqual({ qr: `TGOC:${ID}:654321`, manual: 'AB12CD34-654321' })
+    expect(redemptionPayload(ID, CODE, '654321')).toEqual({ qr: `TGOC:${ID.toUpperCase()}:654321`, manual: 'AB12CD34-654321' })
+  })
+
+  it('el QR usa solo caracteres alfanuméricos de QR (mayúsculas, dígitos, «:»)', () => {
+    expect(redemptionPayload(ID, CODE, '654321').qr).toMatch(/^[0-9A-Z:]+$/)
+  })
+
+  it('lee el QR aunque la lectora USB cambie o pierda el «:»', () => {
+    const upper = ID.toUpperCase()
+    for (const raw of [`TGOC:${upper}:123456`, `TGOCÑ${upper}Ñ123456`, `tgoc;${ID};123456`, `TGOC${upper}123456`]) {
+      expect(parseRedemptionCredential(raw)).toEqual({ kind: 'qr', redemptionId: ID, code: '123456' })
+    }
   })
 
   it('acepta el paso vigente y el anterior, rechaza viejos y reutilizados', () => {
