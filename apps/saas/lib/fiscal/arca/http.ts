@@ -25,7 +25,14 @@ function headersToRecord(headers: RequestInit['headers']): Record<string, string
   return out
 }
 
-export const arcaFetch: FetchLike = (url, init) =>
+export const arcaFetch: FetchLike = (url, init) => {
+  // En los tests (Vitest) se usa el fetch global, que ellos reemplazan por un
+  // mock: sin esto la suite fiscal saldría a la red real de ARCA.
+  if (process.env.VITEST) return globalThis.fetch(url, init)
+  return arcaHttpsFetch(url, init)
+}
+
+const arcaHttpsFetch: FetchLike = (url, init) =>
   new Promise<Response>((resolve, reject) => {
     const signal = init.signal ?? null
     const abortError = () => Object.assign(new Error('La llamada a ARCA se canceló'), { name: 'AbortError' })
