@@ -10,6 +10,8 @@ import { resolveMaxRewardsPerOrder } from '@/lib/cart-items'
 import { evaluateRewardRedemption, isPendingAdvanceBlocking } from '@takeasygo/business'
 import { PosError } from '@/lib/pos-online/errors'
 import { loadLocationMenu, resolveRewardDelivery, type MenuLike, type ResolvedRewardDelivery } from './reward-delivery'
+import { parseRedemptionCredential, redemptionRef, verifyRedemptionDynamicCode } from './redemption-code'
+import { safeDecrypt } from '@/lib/crypto'
 
 // ============================================================================
 // Canjes del Club en el POS (10/12/2026)
@@ -213,7 +215,16 @@ export interface PreparedPosRewards {
  */
 export async function preparePosRewards(
   ctx: CtxLike,
-  params: { lines: DraftLine[]; inputs: Array<PosRewardInput | null>; clubPhone?: unknown; orderId: mongoose.Types.ObjectId }
+  params: {
+    lines: DraftLine[]
+    inputs: Array<PosRewardInput | null>
+    clubPhone?: unknown
+    orderId: mongoose.Types.ObjectId
+    /** Quién valida (userId del POS). */
+    actor?: string | null
+    /** Venta creada por el servidor al llegar el cliente (modo automático). */
+    auto?: boolean
+  }
 ): Promise<PreparedPosRewards | null> {
   const entries = params.inputs
     .map((input, i) => (input ? { input, line: params.lines[i] } : null))
@@ -287,15 +298,18 @@ export async function preparePosRewards(
   }
 
   // ── Canjes con código (hechos en la app) ────────────────────────────────
-  const plannedCode: Array<{ line: DraftLine; redemptionId: mongoose.Types.ObjectId; item: StoreItemLean; delivery: ResolvedRewardDelivery | null }> = []
+  const plannedCode: Array<{ line: DraftLine; redemptionId: mongoose.Types.ObjectId; item: StoreItemLean; delivery: ResolvedRewardDelivery | null; via: 'qr' | 'code' | 'auto'; step: number | null; fulfillment: Record<string, unknown> }> = []
   for (const e of withCode) {
     const redemption = await StoreRedemption.findOne({ _id: e.input.redemptionId, tenantId: ctx.tenantId })
-      .select('status redemptionCode expiresAt locationId storeItemId source')
-      .lean<{ _id: mongoose.Types.ObjectId; status: string; redemptionCode: string; expiresAt?: Date | null; locationId?: mongoose.Types.ObjectId | null; storeItemId: mongoose.Types.ObjectId; source?: string }>()
+      .select('status redemptionCode expiresAt locationId storeItemId source fulfillment +qrSecretEnc qrLastStep')
+      .lean<{ _id: mongoose.Types.ObjectId; status: string; redemptionCode: string; expiresAt?: Date | null; locationId?: mongoose.Types.ObjectId | null; storeItemId: mongoose.Types.ObjectId; source?: string; fulfillment?: Record<string, unknown> | null; qrSecretEnc?: string | null; qrLastStep?: number | null }>()
     if (!redemption || redemption.source === 'checkout' || redemption.source === 'pos') throw PosError.notFound('Canje no encontrado')
-    if (redemption.locationId && String(redemption.locationId) !== ctx.locationId) throw PosError.notFound('Canje no encontrado')
+    if (redemption.locationId && String(redemption.locationId) !== ctx.locationId) throw PosError.notFound('Este canje es de otra sede')
     if (redemption.status !== 'pending') throw PosError.conflict('Este canje ya se entregó o no está vigente')
-    if (redemption.redemptionCode.toUpperCase() !== String(e.input.code).toUpperCase()) throw PosError.validation('El código del canje no coincide')
+    const check = params.auto
+      ? { via: 'auto' as const, step: null }
+      : checkRedemptionCredential(redemption, String(e.input.code))
+    if (!check) throw PosError.validation('El código no coincide o ya cambió: pedile al cliente que muestre el QR de nuevo')
     if (redemption.expiresAt && redemption.expiresAt <= new Date()) throw PosError.conflict('El canje venció: los puntos vuelven al socio')
     const item = await StoreItem.findOne({ _id: redemption.storeItemId, tenantId: ctx.tenantId }).lean<StoreItemLean>()
     if (!item) throw PosError.notFound('El premio de este canje ya no existe')
@@ -305,7 +319,7 @@ export async function preparePosRewards(
     }
     const resolved = delivery.kind === 'item' ? delivery : null
     assertLineMatches(e.line, rewardLineShape(item, resolved))
-    plannedCode.push({ line: e.line, redemptionId: redemption._id, item, delivery: resolved })
+    plannedCode.push({ line: e.line, redemptionId: redemption._id, item, delivery: resolved, via: check.via, step: check.step, fulfillment: redemption.fulfillment ?? { stage: 'saved' } })
   }
 
   // ── Puntos del socio (regla compartida con el canje de la app) ──────────
@@ -387,7 +401,17 @@ export async function preparePosRewards(
       for (const p of plannedCode) {
         const res = await StoreRedemption.updateOne(
           { _id: p.redemptionId, tenantId: ctx.tenantId, status: 'pending' },
-          { $set: { status: 'claimed', claimedAt: new Date(), orderId: params.orderId, locationId: new mongoose.Types.ObjectId(ctx.locationId) } },
+          {
+            $set: {
+              status: 'claimed',
+              claimedAt: new Date(),
+              orderId: params.orderId,
+              locationId: new mongoose.Types.ObjectId(ctx.locationId),
+              // Objeto completo: los canjes viejos tienen fulfillment null.
+              fulfillment: { ...p.fulfillment, acceptedBy: params.auto ? 'auto' : (params.actor ?? null), acceptedVia: p.via, acceptedAt: new Date() },
+              ...(p.step !== null ? { qrLastStep: p.step } : {}),
+            },
+          },
           { session }
         )
         if (res.modifiedCount !== 1) throw PosError.conflict('Este canje ya se entregó')
@@ -406,6 +430,29 @@ export async function preparePosRewards(
       await revertRedemptions(ctx.tenantId, [...created, ...claimed], 'La venta no se pudo guardar')
     },
   }
+}
+
+/**
+ * Valida lo que escaneó o tipeó la caja contra el canje: QR dinámico
+ * (TGOC:<id>:<código>), código manual (REF-123456) o, para canjes viejos, el
+ * código fijo TGO-XXXX-XXXX. null = no coincide.
+ */
+export function checkRedemptionCredential(
+  redemption: { _id: unknown; redemptionCode: string; qrSecretEnc?: string | null; qrLastStep?: number | null },
+  raw: string
+): { via: 'qr' | 'code'; step: number | null } | null {
+  const cred = parseRedemptionCredential(raw)
+  if (!cred) return null
+  if (cred.kind === 'fixed') {
+    // Solo canjes viejos (sin QR dinámico): el código fijo se puede reenviar.
+    if (redemption.qrSecretEnc) return null
+    return cred.redemptionCode === redemption.redemptionCode.toUpperCase() ? { via: 'code', step: null } : null
+  }
+  if (cred.kind === 'qr' && cred.redemptionId !== String(redemption._id)) return null
+  if (cred.kind === 'manual' && cred.ref !== redemptionRef(redemption.redemptionCode)) return null
+  if (!redemption.qrSecretEnc) return null
+  const step = verifyRedemptionDynamicCode(safeDecrypt(redemption.qrSecretEnc), cred.code, redemption.qrLastStep ?? null)
+  return step === null ? null : { via: 'qr', step }
 }
 
 /**
@@ -440,7 +487,14 @@ export async function revertRedemptions(tenantId: string, redemptionIds: unknown
     }
     const back = await StoreRedemption.updateOne(
       { _id: id, tenantId: new mongoose.Types.ObjectId(tenantId), status: 'claimed', source: { $in: ['standalone', null] } },
-      { $set: { status: 'pending', claimedAt: null, orderId: null } }
+      [{
+        $set: {
+          status: 'pending',
+          claimedAt: null,
+          orderId: null,
+          fulfillment: { $mergeObjects: [{ $ifNull: ['$fulfillment', { stage: 'saved' }] }, { acceptedBy: null, acceptedVia: null, acceptedAt: null }] },
+        },
+      }]
     )
     if (back.modifiedCount === 1) reverted++
   }

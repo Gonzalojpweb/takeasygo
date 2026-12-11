@@ -265,7 +265,7 @@ export function ClientsDashboard() {
           {club?.redemptions.map((r) => (
             <div key={r.id} className="clients-redemption">
               <span><b>{r.item}</b> <small>{r.pointsUsed} pts{r.expiresAt ? ` · vence ${fmtDate(r.expiresAt)}` : ""}</small></span>
-              <input className="search-input" aria-label={`Código del canje ${r.item}`} placeholder="Código" value={codes[r.id] ?? ""} onChange={(e) => setCodes((c) => ({ ...c, [r.id]: e.target.value.toUpperCase() }))} />
+              <input className="search-input" aria-label={`Código del canje ${r.item}`} placeholder="Código del QR del cliente" value={codes[r.id] ?? ""} onChange={(e) => setCodes((c) => ({ ...c, [r.id]: e.target.value.toUpperCase() }))} />
               <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => { void deliver(r.id) }}>Entregar</button>
             </div>
           ))}

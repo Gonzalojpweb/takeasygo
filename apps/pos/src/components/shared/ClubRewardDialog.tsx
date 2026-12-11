@@ -121,6 +121,7 @@ export function ClubRewardDialog({ tenantId, initialPhone, inCart, onPick, onClo
                 {pending.length > 0 && (
                   <section className="mt-3">
                     <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500"><Ticket size={14} /> Canjes hechos en la app (con código)</h3>
+                    <p className="mb-2 text-[11px] text-slate-500">El código del QR cambia cada 30 s: cargalo justo antes de cobrar, o validalo desde «🎁 Canjes».</p>
                     <ul className="space-y-2">
                       {pending.map((r) => (
                         <li key={r.id} className="rounded-lg border border-slate-200 p-2">

@@ -2,10 +2,11 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, QrCode, CheckCircle, Clock, XCircle, Package } from 'lucide-react'
+import { ArrowLeft, CheckCircle, Clock, XCircle, Package } from 'lucide-react'
 import { toast } from 'sonner'
 import { EmptyState } from '@/components/tgo'
 import { useHaptic } from '@/components/tgo/useHaptic'
+import RedemptionTicket, { memberHeaders, type RedemptionStage } from './RedemptionTicket'
 
 interface Redemption {
   _id: string
@@ -16,6 +17,12 @@ interface Redemption {
   createdAt: string
   expiresAt?: string
   claimedAt?: string
+  /** 10/12/2026: etapa que ve el cliente (la misma que la caja). */
+  stage?: RedemptionStage
+  locationName?: string | null
+  orderNumber?: string | null
+  deliveredAt?: string | null
+  source?: string
   storeItemId: {
     _id: string
     name: string
@@ -49,14 +56,9 @@ export default function MyRedemptions({ tenantSlug, clubName, onBack, menuUrl, i
       const params = new URLSearchParams()
       if (filterStatus !== 'all') params.append('status', filterStatus)
 
-      // Si está autenticado vía NextAuth, no enviamos el token (el backend usará la sesión)
-      // Si no está autenticado, intentamos usar el token de localStorage
-      const memberToken = !isAuthenticated && typeof window !== 'undefined'
-        ? localStorage.getItem(`club_token_${tenantSlug}`)
-        : null
-
       const res = await fetch(`/api/${tenantSlug}/store/redemptions?${params}`, {
-        headers: memberToken ? { 'x-member-token': memberToken } : {},
+        headers: memberHeaders(tenantSlug, isAuthenticated),
+        cache: 'no-store',
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Error al cargar redenciones')
@@ -68,13 +70,28 @@ export default function MyRedemptions({ tenantSlug, clubName, onBack, menuUrl, i
     }
   }
 
-  const pendingRedemptions = redemptions.filter(r => r.status === 'pending')
-  const otherRedemptions = redemptions.filter(r => r.status !== 'pending')
+  // En curso: pendientes y validados que todavía se preparan.
+  const isOpen = (r: Redemption) => r.status === 'pending' || r.stage === 'preparing'
+  const pendingRedemptions = redemptions.filter(isOpen)
+  const otherRedemptions = redemptions.filter(r => !isOpen(r))
+
+  const STAGE_TEXT: Record<string, string> = {
+    saved: 'Guardado',
+    arrived: 'En el local',
+    preparing: 'Preparando',
+    delivered: 'Entregado',
+    expired: 'Expirado',
+    cancelled: 'Cancelado',
+  }
 
   function getStatusBadge(status: string) {
     const styles: Record<string, { bg: string; color: string; label: string }> = {
       pending: { bg: 'var(--tgo-state-discovery)', color: 'white', label: 'Pendiente' },
       claimed: { bg: 'var(--tgo-state-success)', color: 'white', label: 'Reclamado' },
+      saved: { bg: 'var(--tgo-state-discovery)', color: 'white', label: STAGE_TEXT.saved },
+      arrived: { bg: 'var(--tgo-state-trust)', color: 'white', label: STAGE_TEXT.arrived },
+      preparing: { bg: 'var(--tgo-state-trust)', color: 'white', label: STAGE_TEXT.preparing },
+      delivered: { bg: 'var(--tgo-state-success)', color: 'white', label: STAGE_TEXT.delivered },
       expired: { bg: 'var(--tgo-surface-1)', color: 'var(--tgo-text-muted)', label: 'Expirado' },
       cancelled: { bg: 'var(--tgo-state-danger)', color: 'white', label: 'Cancelado' },
     }
@@ -223,7 +240,7 @@ export default function MyRedemptions({ tenantSlug, clubName, onBack, menuUrl, i
                                   <h4 className="font-bold" style={{ color: 'var(--tgo-text-primary)' }}>
                                     {redemption.storeItemId.name}
                                   </h4>
-                                  {getStatusBadge(redemption.status)}
+                                  {getStatusBadge(redemption.stage ?? redemption.status)}
                                 </div>
                                 <div className="flex items-center gap-4 text-sm" style={{ color: 'var(--tgo-text-muted)' }}>
                                   <span>{redemption.pointsUsed} pts</span>
@@ -236,32 +253,21 @@ export default function MyRedemptions({ tenantSlug, clubName, onBack, menuUrl, i
                                 </div>
                               </div>
                             </div>
-                            <div
-                              className="mt-4 pt-4"
-                              style={{ borderTop: '1px solid var(--tgo-border)' }}
-                            >
-                              <div className="flex items-center justify-between">
-                                <div>
-                                  <p className="text-xs mb-1" style={{ color: 'var(--tgo-text-muted)' }}>
-                                    Código de redención
-                                  </p>
-                                  <code
-                                    className="text-lg font-mono font-bold tracking-wider"
-                                    style={{ color: 'var(--tgo-text-primary)' }}
-                                  >
-                                    {redemption.redemptionCode}
-                                  </code>
-                                </div>
-                                <div
-                                  className="w-16 h-16 flex items-center justify-center"
-                                  style={{
-                                    borderRadius: 'var(--tgo-radius-md)',
-                                    backgroundColor: 'var(--tgo-surface-1)',
-                                  }}
-                                >
-                                  <QrCode size={32} style={{ color: 'var(--tgo-text-muted)' }} />
-                                </div>
-                              </div>
+                            <div className="mt-4 pt-4" style={{ borderTop: '1px solid var(--tgo-border)' }}>
+                              {redemption.source === 'checkout' ? (
+                                <p className="text-sm" style={{ color: 'var(--tgo-text-muted)' }}>Viaja con tu pedido.</p>
+                              ) : (
+                                <RedemptionTicket
+                                  tenantSlug={tenantSlug}
+                                  redemptionId={redemption._id}
+                                  itemName={redemption.storeItemId.name}
+                                  locationName={redemption.locationName ?? null}
+                                  initialStage={redemption.stage ?? 'saved'}
+                                  expiresAt={redemption.expiresAt ?? null}
+                                  isAuthenticated={isAuthenticated}
+                                  onStageChange={(next) => { if (next === 'delivered' || next === 'expired' || next === 'cancelled') void fetchRedemptions() }}
+                                />
+                              )}
                             </div>
                           </div>
                         </div>
@@ -292,14 +298,17 @@ export default function MyRedemptions({ tenantSlug, clubName, onBack, menuUrl, i
                                   <h4 className="font-bold" style={{ color: 'var(--tgo-text-primary)' }}>
                                     {redemption.storeItemId.name}
                                   </h4>
-                                  {getStatusBadge(redemption.status)}
+                                  {getStatusBadge(redemption.stage ?? redemption.status)}
                                 </div>
-                                <div className="flex items-center gap-4 text-sm mt-1" style={{ color: 'var(--tgo-text-muted)' }}>
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm mt-1" style={{ color: 'var(--tgo-text-muted)' }}>
                                   <span>{redemption.pointsUsed} pts</span>
                                   <span>{new Date(redemption.createdAt).toLocaleDateString()}</span>
-                                  {redemption.claimedAt && (
+                                  {redemption.deliveredAt ? (
+                                    <span>Entregado: {new Date(redemption.deliveredAt).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                                  ) : redemption.claimedAt ? (
                                     <span>Reclamado: {new Date(redemption.claimedAt).toLocaleDateString()}</span>
-                                  )}
+                                  ) : null}
+                                  {redemption.locationName && <span>{redemption.locationName}</span>}
                                 </div>
                               </div>
                             </div>

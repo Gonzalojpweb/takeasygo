@@ -446,9 +446,17 @@ describe('Claim de canjes — vencimiento y auto-claim', () => {
   it('reclama un canje vigente → claimed con claimedAt (flujo manual)', async () => {
     const red = await makeStandalone()
 
-    const req = new NextRequest(
+    // 10/12/2026: sin el código que muestra el cliente no se entrega.
+    const noCode = await claimPATCH(new NextRequest(
       `http://localhost/api/${SLUG}/store/redemptions/${red._id}/claim`,
       { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+    ), { params: Promise.resolve({ tenant: SLUG, redemptionId: red._id.toString() }) })
+    expect(noCode.status).toBe(400)
+
+    // Canje viejo sin QR dinámico: vale el código fijo.
+    const req = new NextRequest(
+      `http://localhost/api/${SLUG}/store/redemptions/${red._id}/claim`,
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redemptionCode: red.redemptionCode }) }
     )
     const res = await claimPATCH(req, {
       params: Promise.resolve({ tenant: SLUG, redemptionId: red._id.toString() }),

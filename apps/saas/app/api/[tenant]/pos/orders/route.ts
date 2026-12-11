@@ -253,9 +253,14 @@ export const POST = posRoute('orders.write', async (ctx) => {
     if (offlineAt || ctx.offline) {
       throw PosError.conflict('Los canjes del Club se hacen con internet: quitá el canje para guardar la venta')
     }
-    await requireManagerApproval(ctx, 'club.reward.redeem', 'El canje del Club lo autoriza un encargado')
+    // Canje con puntos en el local: lo autoriza un encargado (el cajero pide
+    // el PIN). El canje hecho en la app se valida con su QR dinámico: no
+    // necesita PIN (con 10 clientes en la fila sería pura fricción).
+    if (rewardInputs.some((r) => r?.storeItemId)) {
+      await requireManagerApproval(ctx, 'club.reward.redeem', 'El canje del Club lo autoriza un encargado')
+    }
     const orderId = new mongoose.Types.ObjectId()
-    rewards = await preparePosRewards(ctx, { lines: draft.items as never, inputs: rewardInputs, clubPhone: input.clubPhone, orderId })
+    rewards = await preparePosRewards(ctx, { lines: draft.items as never, inputs: rewardInputs, clubPhone: input.clubPhone, orderId, actor: ctx.user.id })
     ;(draft as SaasOrderDraft & { _id?: mongoose.Types.ObjectId })._id = orderId
   }
 

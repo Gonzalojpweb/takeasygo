@@ -52,6 +52,8 @@ import { DiscountDialog } from "../shared/DiscountDialog"
 import { PriceAdjustDialog } from "../shared/PriceAdjustDialog"
 import { NetworkBenefitDialog } from "../shared/NetworkBenefitDialog"
 import { ClubRewardDialog, type ClubRewardPick } from "../shared/ClubRewardDialog"
+import { ClubRequestsPanel } from "../shared/ClubRequestsPanel"
+import { fetchClubRequests } from "../../services/club"
 import { useDiscountPolicy, evaluateForCurrentUser } from "../../services/discount-policy"
 import { formatCurrency, timeAgo } from "../../utils/format"
 import { fireCourse, recordPayments, takeOfflineInvoiceReason, settleToDelivered, setOrderCustomerPhone, voidSentItem, type ItemVoidReason, discountOrderLine, removeOrderLineDiscount, discountTable, removeTableDiscounts, type DiscountRequest, discountOrder, discountOrderLines, expectedDiscountCents, DISCOUNT_REASONS, reprintComanda, applyNetworkBenefit, cancelOrder, adjustOrderPrice, adjustOrderLinesPrice, removeOrderPriceAdjust, adjustTablePrice, removeTablePriceAdjust, PRICE_ADJUST_REASONS, type PriceAdjustRequest } from "../../services/order"
@@ -184,6 +186,20 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
   const [clubPhone, setClubPhone] = useState("")
   // Canje del Club (10/12/2026): diálogo para cargar una línea «CANJE» a $0.
   const [clubRewardOpen, setClubRewardOpen] = useState(false)
+  // Canje sin compra (10/12/2026): bandeja «Canjes» y cuántos esperan en el local.
+  const [clubRequestsOpen, setClubRequestsOpen] = useState(false)
+  const [clubArrived, setClubArrived] = useState(0)
+  useEffect(() => {
+    if (!tenantId) return
+    let alive = true
+    const tick = () => {
+      if (document.visibilityState !== "visible" || !navigator.onLine) return
+      fetchClubRequests(tenantId).then((d) => alive && setClubArrived(d.arrived.length)).catch(() => {})
+    }
+    tick()
+    const t = setInterval(tick, 20_000)
+    return () => { alive = false; clearInterval(t) }
+  }, [tenantId])
   const [lastSale, setLastSale] = useState<{ total: number; sentToKitchen: boolean; invoices?: FiscalDocumentSummary[]; parts?: CheckoutPart[]; cashReceivedCents?: number | null; tip?: CheckoutTip | null } | null>(null)
   // Factura electrónica (Fase 5): config del comercio y elección del cobro actual.
   const [fiscalConfig, setFiscalConfig] = useState<FiscalConfig>(OFF_CONFIG)
@@ -2064,6 +2080,15 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
                   <PackageCheck size={18} aria-hidden /> Para entregar{pickupOrders.length > 0 ? ` (${pickupOrders.length})` : ""}
                 </button>
               )}
+              {isMostrador && (
+                <button
+                  className={`btn ${clubArrived > 0 ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => setClubRequestsOpen(true)}
+                  title="Canjes del Club hechos en la app"
+                >
+                  🎁 Canjes{clubArrived > 0 ? ` (${clubArrived} en el local)` : ""}
+                </button>
+              )}
               <button className="btn btn-secondary" onClick={() => setShowCustomerSearch(true)}>
                 {customer ? `👤 ${customer.name}` : "+ Cliente"}
               </button>
@@ -2255,7 +2280,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
         })
         break
     }
-  }, [scene, view, selectedTable, tableActivity, now, handleTableTransition, cart, cartTotal, cartNetTotal, sentTotal, promoOf, chargeTotal, tableOrders, unpaidTableOrders, paying, lastSale, handleSendToKitchen, customer, entrantesSubView, connected, selectedOrder, selectedKanbanOrder, rejectingId, appOrderBusyId, setContextPanel, setActionBar, handleUpdateQuantity, handleRemoveItem, handleEditNote, handleEditOptions, isConfigurableLine, handleBillRequest, handlePrintPrecuenta, moveBusy, pickupOrders, reservationsByTable, reservationBusyId, handleReservationAction, handleNewSale, handleRejectOrder, handleAcceptOrder, handleConfirmTransfer, handleAdvanceAppOrder, activeCourse, courseHolds.held, firingCourse, handleFireCourse, canAuthorize, role, voidTableBusy, handleVoidTable, hasRewardToSettle])
+  }, [scene, view, selectedTable, tableActivity, now, handleTableTransition, cart, cartTotal, cartNetTotal, sentTotal, promoOf, chargeTotal, tableOrders, unpaidTableOrders, paying, lastSale, handleSendToKitchen, customer, entrantesSubView, connected, selectedOrder, selectedKanbanOrder, rejectingId, appOrderBusyId, setContextPanel, setActionBar, handleUpdateQuantity, handleRemoveItem, handleEditNote, handleEditOptions, isConfigurableLine, handleBillRequest, handlePrintPrecuenta, moveBusy, pickupOrders, reservationsByTable, reservationBusyId, handleReservationAction, handleNewSale, handleRejectOrder, handleAcceptOrder, handleConfirmTransfer, handleAdvanceAppOrder, activeCourse, courseHolds.held, firingCourse, handleFireCourse, canAuthorize, role, voidTableBusy, handleVoidTable, hasRewardToSettle, clubArrived])
 
   // Hoja de personalización: misma para Salón y Mostrador, sobre la grilla.
   // Si se cambió de pantalla con la hoja abierta, no vuelve a aparecer sola.
@@ -2897,6 +2922,14 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
             void runDiscount(async () => { await applyNetworkBenefit(tenantId, benefitOrder.id, code); setBenefitOpen(false) }, "Beneficio de la red aplicado")
           }}
           onCancel={() => setBenefitOpen(false)}
+        />
+      )}
+      {clubRequestsOpen && tenantId && (
+        <ClubRequestsPanel
+          tenantId={tenantId}
+          jwt={jwt}
+          onClose={() => setClubRequestsOpen(false)}
+          onCount={setClubArrived}
         />
       )}
       {clubRewardOpen && tenantId && (

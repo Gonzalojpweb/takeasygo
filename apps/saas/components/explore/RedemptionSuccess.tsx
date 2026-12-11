@@ -2,11 +2,12 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { CheckCircle, QrCode, Share2, ArrowLeft, Clock, Copy, ThumbsUp, ThumbsDown } from 'lucide-react'
+import { CheckCircle, Share2, ArrowLeft, ThumbsUp, ThumbsDown } from 'lucide-react'
 import { toast } from 'sonner'
 import confetti from 'canvas-confetti'
 import { useNotificationSound } from '@/hooks/useNotificationSound'
 import { useHaptic } from '@/components/tgo/useHaptic'
+import RedemptionTicket from './RedemptionTicket'
 
 interface Props {
   tenantSlug: string
@@ -16,12 +17,12 @@ interface Props {
   onBack: () => void
   /** Menú del local: "Volver" lleva al menú (guarda §7). Sin menuUrl → onBack. */
   menuUrl?: string
+  isAuthenticated?: boolean
 }
 
-export default function RedemptionSuccess({ tenantSlug, redemption, item, member, onBack, menuUrl }: Props) {
+export default function RedemptionSuccess({ tenantSlug, redemption, item, member, onBack, menuUrl, isAuthenticated = false }: Props) {
   const haptic = useHaptic()
   const router = useRouter()
-  const [copied, setCopied] = useState(false)
   const { play: playPop } = useNotificationSound('/pop.mp3')
 
   useEffect(() => {
@@ -31,13 +32,6 @@ export default function RedemptionSuccess({ tenantSlug, redemption, item, member
       confetti({ particleCount: 25, spread: 100, origin: { y: 0.6 } })
     }, 300)
   }, [playPop])
-
-  function handleCopyCode() {
-    navigator.clipboard.writeText(redemption.redemptionCode)
-    setCopied(true)
-    toast.success('Código copiado')
-    setTimeout(() => setCopied(false), 2000)
-  }
 
   function handleShare() {
     const platformUrl = 'https://www.takeasygo.com/app'
@@ -58,8 +52,6 @@ export default function RedemptionSuccess({ tenantSlug, redemption, item, member
     }
   }
 
-  const expiresAt = new Date(redemption.expiresAt)
-  const hoursRemaining = Math.max(0, Math.ceil((expiresAt.getTime() - Date.now()) / (1000 * 60 * 60)))
   const [feedbackSent, setFeedbackSent] = useState<'yes' | 'no' | null>(null)
 
   async function sendRedeemFeedback(val: boolean) {
@@ -125,85 +117,18 @@ export default function RedemptionSuccess({ tenantSlug, redemption, item, member
               <span className="font-bold" style={{ color: 'var(--tgo-state-success)' }}>{redemption.pointsUsed} puntos</span>
             </p>
 
-            {/* QR Code */}
-            <div
-              className="p-6 mb-6 inline-block"
-              style={{
-                borderRadius: 'var(--tgo-radius-xl)',
-                backgroundColor: 'var(--tgo-surface-0)',
-                border: '2px solid var(--tgo-border)',
-              }}
-            >
-              <div
-                className="w-48 h-48 flex items-center justify-center"
-                style={{
-                  borderRadius: 'var(--tgo-radius-md)',
-                  backgroundColor: 'var(--tgo-surface-1)',
-                }}
-              >
-                <QrCode size={64} style={{ color: 'var(--tgo-text-muted)' }} />
-              </div>
-              <p className="text-xs mt-2" style={{ color: 'var(--tgo-text-muted)' }}>
-                Escanea en el local
-              </p>
-            </div>
-
-            {/* Redemption Code */}
-            <div
-              className="p-4 mb-6"
-              style={{
-                borderRadius: 'var(--tgo-radius-md)',
-                backgroundColor: 'var(--tgo-surface-1)',
-              }}
-            >
-              <p className="text-xs mb-2" style={{ color: 'var(--tgo-text-muted)' }}>
-                Código de redención
-              </p>
-              <div className="flex items-center justify-center gap-2">
-                <code
-                  className="text-2xl font-mono font-bold tracking-wider"
-                  style={{ color: 'var(--tgo-text-primary)' }}
-                >
-                  {redemption.redemptionCode}
-                </code>
-                <button
-                  onClick={() => { haptic.success(); handleCopyCode() }}
-                  aria-label={copied ? 'Código copiado' : 'Copiar código de redención'}
-                  className="p-2 transition-colors"
-                  style={{ color: 'var(--tgo-text-muted)' }}
-                >
-                  {copied ? <CheckCircle size={16} style={{ color: 'var(--tgo-state-success)' }} /> : <Copy size={16} />}
-                </button>
-              </div>
-            </div>
-
-            {/* Expiry */}
-            <div
-              className="flex items-center justify-center gap-2 mb-6"
-              style={{ color: 'var(--tgo-state-discovery)' }}
-            >
-              <Clock size={16} />
-              <span className="text-sm font-medium">
-                Expira en {hoursRemaining} hora{hoursRemaining !== 1 ? 's' : ''}
-              </span>
-            </div>
-
-            {/* Instructions */}
-            <div
-              className="text-left p-4 mb-6"
-              style={{
-                borderRadius: 'var(--tgo-radius-md)',
-                backgroundColor: 'var(--tgo-state-info-soft)',
-              }}
-            >
-              <h3 className="font-bold text-sm mb-2" style={{ color: 'var(--tgo-text-primary)' }}>
-                Instrucciones:
-              </h3>
-              <ol className="text-sm space-y-1 list-decimal list-inside" style={{ color: 'var(--tgo-text-muted)' }}>
-                <li>Ve al local antes de que expire el código</li>
-                <li>Muestra este código QR o el código de redención</li>
-                <li>El staff validará tu canje</li>
-              </ol>
+            {/* 10/12/2026: QR dinámico + «Ya estoy en el local» + estado en vivo */}
+            <div className="mb-6 p-4" style={{ borderRadius: 'var(--tgo-radius-xl)', backgroundColor: 'var(--tgo-surface-0)', border: '2px solid var(--tgo-border)' }}>
+              <RedemptionTicket
+                tenantSlug={tenantSlug}
+                redemptionId={redemption.redemptionId}
+                memberName={member?.name}
+                itemName={item.name}
+                locationName={redemption.locationName ?? null}
+                initialStage={redemption.arrived ? 'arrived' : 'saved'}
+                expiresAt={redemption.expiresAt}
+                isAuthenticated={isAuthenticated}
+              />
             </div>
 
             {/* Share Button */}

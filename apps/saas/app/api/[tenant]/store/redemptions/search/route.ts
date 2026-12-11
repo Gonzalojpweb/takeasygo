@@ -10,6 +10,8 @@ import StoreRedemption from '@/models/StoreRedemption'
 import Tenant from '@/models/Tenant'
 import { requireAuth } from '@/lib/apiAuth'
 import { guardRequestLocation, scopedLocationIds } from '@/lib/location-scope'
+import { parseRedemptionCredential } from '@/lib/club/redemption-code'
+import mongoose from 'mongoose'
 
 export async function GET(
   request: NextRequest,
@@ -36,10 +38,13 @@ export async function GET(
       return NextResponse.json({ error: 'Se requiere el código' }, { status: 400 })
     }
 
-    const query: any = {
-      tenantId: tenant._id,
-      redemptionCode: code.toUpperCase().trim(),
-    }
+    // 10/12/2026: QR dinámico (TGOC:<id>:…), código manual (REF-123456) o
+    // código fijo TGO-XXXX-XXXX. Buscar no entrega: el claim verifica el código.
+    const cred = parseRedemptionCredential(code)
+    const query: any = { tenantId: tenant._id }
+    if (cred?.kind === 'qr') query._id = new mongoose.Types.ObjectId(cred.redemptionId)
+    else if (cred?.kind === 'manual') query.redemptionCode = `TGO-${cred.ref.slice(0, 4)}-${cred.ref.slice(4)}`
+    else query.redemptionCode = code.toUpperCase().trim()
     if (locationId) {
       const sedeError = await guardRequestLocation(request, locationId, 'Sede no encontrada')
       if (sedeError) return sedeError

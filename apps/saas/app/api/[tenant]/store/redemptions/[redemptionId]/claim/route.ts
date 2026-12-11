@@ -12,6 +12,8 @@ import { requireTenantRole, FLOOR_ROLES } from '@/lib/apiAuth'
 import { guardRequestLocation, scopedLocationIds } from '@/lib/location-scope'
 import Location from '@/models/Location'
 import { expireStoreRedemption } from '@/lib/store-redemptions'
+import { checkRedemptionCredential } from '@/lib/club/pos-rewards'
+import { getSessionUser } from '@/lib/apiAuth'
 
 export async function PATCH(
   request: NextRequest,
@@ -37,15 +39,10 @@ export async function PATCH(
     const redemption = await StoreRedemption.findOne({ 
       _id: redemptionId, 
       tenantId: tenant._id 
-    }).populate('memberId').populate('storeItemId')
+    }).select('+qrSecretEnc').populate('memberId').populate('storeItemId')
 
     if (!redemption) {
       return NextResponse.json({ error: 'Redención no encontrada' }, { status: 404 })
-    }
-
-    // Validar código si se proporciona
-    if (redemptionCode && redemptionCode !== redemption.redemptionCode) {
-      return NextResponse.json({ error: 'Código inválido' }, { status: 400 })
     }
 
     // Validar estado
@@ -67,6 +64,16 @@ export async function PATCH(
         console.error('[Store Redemption Claim] Error expirando canje vencido:', err)
       }
       return NextResponse.json({ error: 'Redención expirada' }, { status: 400 })
+    }
+
+    // 10/12/2026: el código es OBLIGATORIO (antes se podía entregar sin
+    // verlo). Vale el QR dinámico / código manual que muestra el cliente o,
+    // en canjes viejos sin QR, el código fijo.
+    const check = typeof redemptionCode === 'string' && redemptionCode.trim()
+      ? checkRedemptionCredential(redemption, redemptionCode.trim())
+      : null
+    if (!check) {
+      return NextResponse.json({ error: 'Pedile al cliente el código que muestra la app (cambia cada 30 segundos)' }, { status: 400 })
     }
 
     // Sede de entrega: un usuario de sede entrega en una de sus sedes (si
@@ -98,6 +105,13 @@ export async function PATCH(
         status: 'claimed',
         locationId: claimLocationId,
         claimedAt: new Date(),
+        fulfillment: {
+          ...((redemption.toObject().fulfillment as Record<string, unknown> | null) ?? { stage: 'saved' }),
+          acceptedBy: (await getSessionUser(request))?.id ?? null,
+          acceptedVia: check.via,
+          acceptedAt: new Date(),
+        },
+        ...(check.step !== null ? { qrLastStep: check.step } : {}),
       }
     )
 

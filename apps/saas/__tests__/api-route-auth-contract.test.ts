@@ -37,8 +37,10 @@ const ROUTES_DIR = join(__dirname, '..', 'app', 'api', '[tenant]')
 // screenPiecesContext (lib/display/pieces-route.ts): requireTenantRole
 // (Administrador o Encargado) + enforcePermissionForRequest('promotions.write')
 // y alcance de sede, para el contenido de pantallas (/screen-pieces/*).
+// resolveMemberId (lib/club/member-auth.ts, 10/12/2026): socio del Club por
+// x-member-token (verifyMemberToken) o sesión NextAuth (getSessionUser).
 const GUARD_RE =
-  /\bspacesAdminContext\b|\breservationsAdminContext\b|\bdiscountAdminContext\b|\bresolveAssistantContext\b|\brequireAuth\b|\brequireTenantRole\b|\brequireAdminRole\b|\brequireSuperAdmin\b|\brequireCronSecret\w*\b|\brequireCorpAccess\b|\bgetSessionUser\b|\bposRoute\b|\binventoryRoute\b|\bmatchesInternalSecret\b|\bmatchesInternalBearer\b|\bgetToken\b|\bauth\(\)|\border\.trackingToken\b|\bverifyMemberToken\b|\benforcePermission\w*\b|\bresolveDashboardScope\b|\bcommissionsTenant\b|\bfiscalAdminContext\b|\bauthorizeTenantBySlug\b|\bgetIdentitySession\b|\bpriceContext\b|\bscreenPiecesContext\b/
+  /\bresolveMemberId\b|\bspacesAdminContext\b|\breservationsAdminContext\b|\bdiscountAdminContext\b|\bresolveAssistantContext\b|\brequireAuth\b|\brequireTenantRole\b|\brequireAdminRole\b|\brequireSuperAdmin\b|\brequireCronSecret\w*\b|\brequireCorpAccess\b|\bgetSessionUser\b|\bposRoute\b|\binventoryRoute\b|\bmatchesInternalSecret\b|\bmatchesInternalBearer\b|\bgetToken\b|\bauth\(\)|\border\.trackingToken\b|\bverifyMemberToken\b|\benforcePermission\w*\b|\bresolveDashboardScope\b|\bcommissionsTenant\b|\bfiscalAdminContext\b|\bauthorizeTenantBySlug\b|\bgetIdentitySession\b|\bpriceContext\b|\bscreenPiecesContext\b/
 
 const OPEN_BY_DESIGN = new Set([
   // PÚBLICO por diseño (carta, cotizaciones, eventos, feedback, promo)

@@ -58,3 +58,38 @@ export function lookupClubMember(tenantId: string, phone: string): Promise<ClubL
 export function claimRedemption(tenantId: string, id: string, code: string): Promise<{ ok: true }> {
   return posApi(tenantId, `/club/redemptions/${encodeURIComponent(id)}`, { method: "POST", body: { code } })
 }
+
+// ── Canjes sin compra: bandeja «Canjes» (10/12/2026) ────────────────────────
+
+export interface ClubRequest {
+  id: string
+  item: string
+  memberName: string
+  phoneLast4: string | null
+  /** saved = no llegó · arrived = está en el local · preparing = validado, venta abierta */
+  stage: "saved" | "arrived" | "preparing"
+  arrivedAt: string | null
+  createdAt: string
+  expiresAt: string | null
+  line: ClubRewardLine | null
+  available: boolean
+  codeHint: string
+  order: { posId: string; orderNumber: string; status: string } | null
+  acceptedVia: string | null
+}
+
+export interface ClubRequestsInbox {
+  kitchenMode: "on_accept" | "on_arrival"
+  arrived: ClubRequest[]
+  preparing: ClubRequest[]
+  saved: ClubRequest[]
+}
+
+export async function fetchClubRequests(tenantId: string): Promise<ClubRequestsInbox> {
+  return posApi<ClubRequestsInbox>(tenantId, "/club/requests")
+}
+
+/** ¿De qué canje es este QR / código? (no lo entrega: eso lo hace la venta). */
+export async function resolveClubCode(tenantId: string, code: string): Promise<{ id: string; kind: string }> {
+  return posApi(tenantId, "/club/requests/resolve", { method: "POST", body: { code } })
+}
