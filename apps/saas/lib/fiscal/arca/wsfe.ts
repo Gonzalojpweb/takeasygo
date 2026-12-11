@@ -1,6 +1,7 @@
 import type { FiscalEnvironment } from '@/models/FiscalProfile'
 import { ARCA_ENDPOINTS, ARCA_TIMEOUT_MS, WSFE_NS } from './endpoints'
 import { escapeXml, getAllTags, getText } from './xml'
+import { arcaFetch } from './http'
 
 // ============================================================================
 // WSFEv1 — Web Service de Factura Electrónica de ARCA
@@ -93,7 +94,7 @@ export async function soapCall(
   env: FiscalEnvironment,
   method: string,
   inner: string,
-  fetchImpl: FetchLike = fetch
+  fetchImpl: FetchLike = arcaFetch
 ): Promise<string> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), ARCA_TIMEOUT_MS)

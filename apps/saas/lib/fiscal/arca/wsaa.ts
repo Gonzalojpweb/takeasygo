@@ -5,6 +5,7 @@ import { ARCA_ENDPOINTS, ARCA_TIMEOUT_MS } from './endpoints'
 import { signCms } from './crypto'
 import { escapeXml, getText, unescapeXml } from './xml'
 import { ArcaError, type FetchLike, type WsfeAuth } from './wsfe'
+import { arcaFetch } from './http'
 
 // ============================================================================
 // WSAA — autenticación con ARCA (ticket de acceso, ~12 h)
@@ -55,7 +56,7 @@ export interface AccessTicket {
 }
 
 /** LoginCms: cambia el CMS firmado por un ticket de acceso. */
-export async function loginCms(env: FiscalEnvironment, cms: string, fetchImpl: FetchLike = fetch): Promise<AccessTicket> {
+export async function loginCms(env: FiscalEnvironment, cms: string, fetchImpl: FetchLike = arcaFetch): Promise<AccessTicket> {
   const body =
     `<?xml version="1.0" encoding="UTF-8"?>` +
     `<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:wsaa="${WSAA_NS}">` +
