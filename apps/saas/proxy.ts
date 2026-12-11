@@ -23,6 +23,8 @@ const EXCLUDED_PATHS = [
   '/favicon',
   '/login',
   '/sso-callback',
+  // Página de error del inicio de sesión (no es un comercio).
+  '/auth/',
   '/seller',
   '/api/seller',
   // Influencers (04/12/2026): su panel y su link no son un comercio.

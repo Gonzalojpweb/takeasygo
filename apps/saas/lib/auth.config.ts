@@ -3,6 +3,9 @@ import type { NextAuthConfig } from 'next-auth'
 export const authConfig = {
   session: { strategy: 'jwt', maxAge: 8 * 60 * 60 }, // 8 horas — SECURITY.md R-AUTH-05
   providers: [],
+  // Página de error propia, en español (11/12/2026). Antes se veía la de
+  // Auth.js en inglés («Server error»), sin decir qué pasó.
+  pages: { error: '/auth/error' },
   callbacks: {
     async redirect({ url, baseUrl }) {
       if (url.startsWith('/')) return `${baseUrl}${url}`
@@ -30,6 +33,15 @@ export const authConfig = {
             userRole: 'superadmin',
             details: { provider: account.provider },
           })
+          // Motivo para /auth/error. Hace falta la cookie porque algunos
+          // celulares repiten la vuelta de Google y la segunda llega como
+          // «Configuration» (código ya usado), tapando el AccessDenied.
+          try {
+            const { cookies } = await import('next/headers')
+            ;(await cookies()).set('tgo_auth_hint', 'superadmin_provider', {
+              httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/auth', maxAge: 120,
+            })
+          } catch { /* sin contexto de request: queda el mensaje genérico */ }
           return false
         }
       }
