@@ -92,7 +92,10 @@ export function lineListTotal(line: ListLine, ctx: ListContext): number {
 
   if (line.itemType === 'reward') {
     const value = line.storeItemId != null ? ctx.rewardValues?.get(String(line.storeItemId)) ?? 0 : 0
-    return Math.max(charged, n(value) * qty)
+    // 10/12/2026: el valor de referencia es POR CANJE. La línea puede llevar
+    // varias unidades del producto que entrega el premio (p. ej. 2 empanadas)
+    // y eso no multiplica la base.
+    return Math.max(charged, n(value))
   }
 
   const unit = listOfMenuUnit(line, ctx)

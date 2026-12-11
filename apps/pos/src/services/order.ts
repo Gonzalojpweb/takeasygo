@@ -283,6 +283,8 @@ export interface CreateOrderOptions {
   status?: "pending" | "confirmed"
   /** Piloto 06/11: tiempos que esperan la marcha del mozo. */
   holdCourses?: ItemCourse[]
+  /** Canje del Club (10/12/2026): celular del socio que canjea puntos en la ronda. */
+  clubPhone?: string
 }
 
 export async function createOrder(
@@ -299,6 +301,12 @@ export async function createOrder(
 ): Promise<Order> {
   const id = options.id ?? crypto.randomUUID()
 
+  // Canje del Club: se valida en línea (puntos del socio). Sin internet no se
+  // guarda la ronda en el equipo: el cajero quita el canje o espera la red.
+  if (items.some((i) => i.reward) && !getOfflineStatus().online) {
+    throw new PosApiError("Los canjes del Club se hacen con internet: quitá el canje o esperá a que vuelva la conexión.", "validation", 400)
+  }
+
   // `mostrador-<ts>` es un marcador local del Counter, no una mesa: si no
   // existe en el registro de mesas no viaja y el server la trata como
   // takeaway. Con mesa real siempre está en Dexie (es lo que eligió la UI).
@@ -311,6 +319,7 @@ export async function createOrder(
     ...(notes ? { notes } : {}),
     ...(options.status ? { status: options.status } : {}),
     ...(options.holdCourses?.length ? { holdCourses: options.holdCourses } : {}),
+    ...(options.clubPhone && items.some((i) => i.reward?.storeItemId) ? { clubPhone: options.clubPhone } : {}),
   }
 
   return runMutation(() =>

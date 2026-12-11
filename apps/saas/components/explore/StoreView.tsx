@@ -2,12 +2,13 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { Package, Filter, Star, ArrowLeft, Gift } from 'lucide-react'
+import { Package, Filter, Star, ArrowLeft, Gift, MapPin, Store, Clock } from 'lucide-react'
 import { toast } from 'sonner'
 import { EmptyState } from '@/components/tgo'
 import StoreItemCard from './StoreItemCard'
 import RedemptionSuccess from './RedemptionSuccess'
 import MyRedemptions from './MyRedemptions'
+import { memberHeaders } from './RedemptionTicket'
 import { useHaptic } from '@/components/tgo/useHaptic'
 import { trackRewardViewed, trackRewardInteraction } from '@/lib/track'
 
@@ -64,13 +65,35 @@ export default function StoreView({ tenantSlug, memberId, memberPoints, memberTi
   const [config, setConfig] = useState<StoreConfig | null>(null)
   const [loading, setLoading] = useState(true)
   const [filterCategory, setFilterCategory] = useState<string>('all')
-  const [redeemedItem, setRedeemedItem] = useState<{ item: StoreItem; redemptionCode: string; expiresAt: string } | null>(null)
+  const [redeemedItem, setRedeemedItem] = useState<{ item: StoreItem; redemptionId: string; redemptionCode: string; expiresAt: string; arrived: boolean; locationName: string | null } | null>(null)
+  // Canje sin compra (10/12/2026): sede donde se retira y «¿ya estás en el local?».
+  const [locations, setLocations] = useState<{ _id: string; name: string }[]>([])
+  const [locationId, setLocationId] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<StoreItem | null>(null)
+  const [redeeming, setRedeeming] = useState(false)
   const [points, setPoints] = useState(memberPoints)
   const [showMyRedemptions, setShowMyRedemptions] = useState(false)
 
   useEffect(() => {
+    fetch(`/api/${tenantSlug}/locations`)
+      .then((r) => (r.ok ? r.json() : { locations: [] }))
+      .then((d) => {
+        const list = (d.locations ?? []).map((l: { _id: string; name: string }) => ({ _id: String(l._id), name: l.name }))
+        setLocations(list)
+        const saved = typeof window !== 'undefined' ? localStorage.getItem(`club_loc_${tenantSlug}`) : null
+        setLocationId(list.find((l: { _id: string }) => l._id === saved)?._id ?? (list.length === 1 ? list[0]._id : null))
+      })
+      .catch(() => setLocations([]))
+  }, [tenantSlug])
+
+  useEffect(() => {
     fetchData()
-  }, [])
+  }, [locationId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function chooseLocation(id: string) {
+    setLocationId(id)
+    if (typeof window !== 'undefined') localStorage.setItem(`club_loc_${tenantSlug}`, id)
+  }
 
   // Viste la vitrina de recompensas (1 por carga de listado)
   useEffect(() => {
@@ -83,7 +106,8 @@ export default function StoreView({ tenantSlug, memberId, memberPoints, memberTi
     setLoading(true)
     try {
       const [itemsRes, configRes] = await Promise.all([
-        fetch(`/api/${tenantSlug}/store/items?isActive=true`),
+        // Con sede: solo los premios cuyo producto está disponible hoy ahí.
+        fetch(`/api/${tenantSlug}/store/items?isActive=true${locationId ? `&locationId=${locationId}` : ''}`),
         fetch(`/api/${tenantSlug}/store/config`),
       ])
 
@@ -106,24 +130,27 @@ export default function StoreView({ tenantSlug, memberId, memberPoints, memberTi
   const featuredItems = filteredItems.filter(item => item.isFeatured)
   const regularItems = filteredItems.filter(item => !item.isFeatured)
 
+  // Tocar «Canjear» abre la confirmación: sede + «¿ya estás en el local?».
   const handleRedeem = async (itemId: string) => {
-    // Intención de canjear (el reward_redeemed real lo emite server-side)
     const clicked = items.find(i => i._id === itemId)
     trackRewardInteraction({ rewardId: itemId, type: 'store_item', value: clicked?.pointsCost, action: 'tap', tenantSlug })
-    try {
-      // Si está autenticado vía NextAuth, no enviamos el token (el backend usará la sesión)
-      // Si no está autenticado, intentamos usar el token de localStorage
-      const memberToken = !isAuthenticated && typeof window !== 'undefined'
-        ? localStorage.getItem(`club_token_${tenantSlug}`)
-        : null
+    if (locations.length > 1 && !locationId) {
+      toast.error('Elegí primero en qué sede vas a retirar el premio')
+      return
+    }
+    if (clicked) setConfirming(clicked)
+  }
 
+  const doRedeem = async (itemId: string, arrived: boolean) => {
+    setRedeeming(true)
+    try {
       const res = await fetch(`/api/${tenantSlug}/store/redemptions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(memberToken ? { 'x-member-token': memberToken } : {}),
+          ...memberHeaders(tenantSlug, isAuthenticated),
         },
-        body: JSON.stringify({ storeItemId: itemId }),
+        body: JSON.stringify({ storeItemId: itemId, locationId, arrived }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -136,10 +163,14 @@ export default function StoreView({ tenantSlug, memberId, memberPoints, memberTi
 
       const redemption = data.redemption || data
 
+      setConfirming(null)
       setRedeemedItem({
         item: items.find(i => i._id === itemId)!,
+        redemptionId: String(redemption._id),
         redemptionCode: redemption.redemptionCode,
         expiresAt: redemption.expiresAt,
+        arrived,
+        locationName: locations.find((l) => l._id === String(redemption.locationId ?? locationId))?.name ?? null,
       })
 
       setPoints(data.member?.points ?? points - items.find(i => i._id === itemId)!.pointsCost)
@@ -149,6 +180,8 @@ export default function StoreView({ tenantSlug, memberId, memberPoints, memberTi
       }
     } catch (err: any) {
       toast.error(err.message || 'Error al canjear')
+    } finally {
+      setRedeeming(false)
     }
   }
 
@@ -176,6 +209,7 @@ export default function StoreView({ tenantSlug, memberId, memberPoints, memberTi
           id: memberId,
           loyalty: { points, tier: memberTier },
         }}
+        isAuthenticated={isAuthenticated}
         onBack={() => {
           setRedeemedItem(null)
           fetchData()
@@ -309,6 +343,67 @@ export default function StoreView({ tenantSlug, memberId, memberPoints, memberTi
 
       {/* Content */}
       <div className="max-w-4xl mx-auto px-4 py-8">
+        {locations.length > 1 && (
+          <div className="mb-5">
+            <p className="mb-2 flex items-center gap-1.5 text-sm font-bold" style={{ color: 'var(--tgo-text-primary)' }}>
+              <MapPin size={16} /> ¿En qué sede retirás?
+            </p>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {locations.map((l) => (
+                <button
+                  key={l._id}
+                  type="button"
+                  onClick={() => { haptic.selection(); chooseLocation(l._id) }}
+                  aria-pressed={locationId === l._id}
+                  className="shrink-0 px-4 py-2 text-sm font-bold"
+                  style={{
+                    borderRadius: 'var(--tgo-radius-md)',
+                    backgroundColor: locationId === l._id ? 'var(--tgo-state-trust)' : 'var(--tgo-card)',
+                    color: locationId === l._id ? 'white' : 'var(--tgo-text-primary)',
+                    border: `1px solid ${locationId === l._id ? 'var(--tgo-state-trust)' : 'var(--tgo-border)'}`,
+                  }}
+                >
+                  {l.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {confirming && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Confirmar canje">
+            <div className="w-full max-w-md p-5" style={{ borderRadius: 'var(--tgo-radius-xl)', backgroundColor: 'var(--tgo-card)' }}>
+              <h2 className="text-lg font-black" style={{ color: 'var(--tgo-text-primary)' }}>Canjear «{confirming.name}»</h2>
+              <p className="mb-1 text-sm" style={{ color: 'var(--tgo-text-muted)' }}>
+                Se descuentan {confirming.pointsCost} puntos.
+                {locations.find((l) => l._id === locationId) ? <> Retirás en <b>{locations.find((l) => l._id === locationId)!.name}</b>.</> : null}
+              </p>
+              <p className="mb-4 text-sm font-bold" style={{ color: 'var(--tgo-text-primary)' }}>¿Ya estás en el local?</p>
+              <button
+                type="button"
+                disabled={redeeming}
+                onClick={() => { haptic.success(); void doRedeem(confirming._id, true) }}
+                className="mb-2 flex w-full items-center justify-center gap-2 py-3.5 text-base font-black text-white disabled:opacity-60"
+                style={{ borderRadius: 'var(--tgo-radius-md)', backgroundColor: 'var(--tgo-state-success)' }}
+              >
+                <Store size={18} /> Sí, estoy en el local
+              </button>
+              <button
+                type="button"
+                disabled={redeeming}
+                onClick={() => { haptic.impact('light'); void doRedeem(confirming._id, false) }}
+                className="mb-2 flex w-full items-center justify-center gap-2 py-3 text-sm font-bold disabled:opacity-60"
+                style={{ borderRadius: 'var(--tgo-radius-md)', border: '1px solid var(--tgo-border)', color: 'var(--tgo-text-primary)' }}
+              >
+                <Clock size={16} /> Lo retiro después (aviso cuando llegue)
+              </button>
+              <button type="button" disabled={redeeming} onClick={() => setConfirming(null)} className="w-full py-2 text-sm" style={{ color: 'var(--tgo-text-muted)' }}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Category Filters */}
         <div
           className="flex items-center gap-2 mb-6 overflow-x-auto pb-2"

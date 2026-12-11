@@ -14,6 +14,7 @@ import Tenant from '@/models/Tenant'
 import { requireAuth, requireTenantRole, MANAGE_ROLES } from '@/lib/apiAuth'
 import { enforcePermissionForRequest } from '@/lib/rbac'
 import { guardSharedOrLocation } from '@/lib/location-scope'
+import { assertDeliversInMenus, parseDeliversInput } from '@/lib/club/reward-delivery'
 
 export async function GET(
   request: NextRequest,
@@ -91,6 +92,19 @@ export async function PUT(
     if ('locationId' in data) {
       const targetError = await guardSharedOrLocation(request, data.locationId || null, 'Sede no encontrada')
       if (targetError) return targetError
+    }
+    // Qué entrega el premio (10/12/2026): se valida contra la carta.
+    if ('delivers' in data) {
+      try {
+        const delivers = parseDeliversInput(data.delivers)
+        if (delivers) {
+          const targetLocation = 'locationId' in data ? data.locationId || null : existing.locationId ?? null
+          delivers.menuItemName = (await assertDeliversInMenus(tenant._id, targetLocation, delivers)).menuItemName
+        }
+        data.delivers = delivers
+      } catch (e) {
+        return NextResponse.json({ error: e instanceof Error ? e.message : 'Producto inválido' }, { status: 400 })
+      }
     }
     const item = await StoreItem.findOneAndUpdate(
       itemFilter,

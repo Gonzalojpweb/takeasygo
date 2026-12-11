@@ -25,6 +25,8 @@ interface StoreItem {
   tierRequirement: string
   linkedMenuItemIds: string[]
   minItemPurchases: number
+  /** Qué entrega el premio (10/12/2026). null = nada físico. */
+  delivers?: { menuItemId: string | null; menuItemName: string | null; variantName: string | null; quantity: number } | null
   category: string
   tags: string[]
   sortOrder: number
@@ -53,7 +55,7 @@ const TIER_LABELS: Record<string, string> = {
 }
 
 export default function StoreManager({ tenantSlug }: Props) {
-  const { activeLocationId: locationId } = useAdminLocation()
+  const { activeLocationId: locationId, locations } = useAdminLocation()
   const [items, setItems] = useState<StoreItem[]>([])
   const [loading, setLoading] = useState(true)
   const [filterCategory, setFilterCategory] = useState<string>('all')
@@ -146,6 +148,7 @@ export default function StoreManager({ tenantSlug }: Props) {
         tenantSlug={tenantSlug}
         item={editingItem}
         locationId={locationId}
+        menuLocationId={locationId ?? locations[0]?._id ?? null}
         onCancel={() => {
           setShowForm(false)
           setEditingItem(null)
@@ -289,6 +292,13 @@ export default function StoreManager({ tenantSlug }: Props) {
                   <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
                     {item.description}
                   </p>
+                  {item.delivers?.menuItemId ? (
+                    <p className="text-xs font-medium text-primary mb-3 break-words">
+                      Entrega: {item.delivers.quantity > 1 ? `${item.delivers.quantity} × ` : ''}{item.delivers.menuItemName}{item.delivers.variantName ? ` (${item.delivers.variantName})` : ''}
+                    </p>
+                  ) : item.scope !== 'global' ? (
+                    <p className="text-xs text-amber-600 mb-3">Sin producto vinculado: no descuenta inventario</p>
+                  ) : null}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground mb-4">
                     {item.scope === 'global' ? (
                       <span>Stock: {item.stock ?? '∞'}</span>
@@ -404,19 +414,22 @@ export default function StoreManager({ tenantSlug }: Props) {
 interface MenuCategory {
   _id: string
   name: string
-  items: { _id: string; name: string }[]
+  items: { _id: string; name: string; variants: string[] }[]
 }
 
 function StoreItemForm({
   tenantSlug,
   item,
   locationId,
+  menuLocationId,
   onCancel,
   onSave,
 }: {
   tenantSlug: string
   item: StoreItem | null
   locationId?: string | null
+  /** Sede cuya carta se usa para elegir productos (la activa o la primera). */
+  menuLocationId?: string | null
   onCancel: () => void
   onSave: () => void
 }) {
@@ -450,26 +463,42 @@ function StoreItemForm({
     sortOrder: item?.sortOrder || 0,
     isFeatured: item?.isFeatured || false,
   })
+  // Qué entrega el premio (10/12/2026): producto de la carta o nada físico.
+  const [delivers, setDelivers] = useState<{ menuItemId: string; menuItemName: string; variantName: string; quantity: number }>({
+    menuItemId: item?.delivers?.menuItemId ?? '',
+    menuItemName: item?.delivers?.menuItemName ?? '',
+    variantName: item?.delivers?.variantName ?? '',
+    quantity: item?.delivers?.quantity ?? 1,
+  })
+  const [deliversSearch, setDeliversSearch] = useState('')
 
   // Fetch menu categories for the item selector
   useEffect(() => {
+    // La API de la carta exige la sede (sin ella respondía 400 y el selector
+    // quedaba vacío). Se incluyen los productos de las subcategorías.
+    if (!menuLocationId) return
     setMenuLoading(true)
-    fetch(`/api/${tenantSlug}/menu`)
+    fetch(`/api/${tenantSlug}/menu?locationId=${encodeURIComponent(menuLocationId)}`)
       .then(r => r.ok ? r.json() : { menu: { categories: [] } })
       .then(data => {
+        const mapItem = (item: any) => ({
+          _id: String(item._id),
+          name: item.name,
+          variants: (item.variants ?? []).map((v: any) => String(v.name)).filter(Boolean),
+        })
         const cats = (data.menu?.categories ?? []).map((cat: any) => ({
           _id: cat._id,
           name: cat.name,
-          items: (cat.items ?? []).map((item: any) => ({
-            _id: item._id,
-            name: item.name,
-          })),
+          items: [
+            ...(cat.items ?? []).map(mapItem),
+            ...(cat.subcategories ?? []).flatMap((sub: any) => (sub.items ?? []).map(mapItem)),
+          ],
         }))
         setCategories(cats)
       })
       .catch(() => {})
       .finally(() => setMenuLoading(false))
-  }, [tenantSlug])
+  }, [tenantSlug, menuLocationId])
 
   function toggleCategory(catId: string) {
     setExpandedCategories(prev => {
@@ -494,6 +523,9 @@ function StoreItemForm({
   const storeMatch = searchPredicate(categorySearch, categories.map(storeFields))
   const filteredCategories = categories.filter(cat => storeMatch(storeFields(cat)))
 
+  const deliversOptions = categories.flatMap(c => c.items.map(i => ({ ...i, categoryName: c.name })))
+  const deliversMatch = searchPredicate(deliversSearch, deliversOptions.map(i => [i.name]))
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
@@ -511,6 +543,9 @@ function StoreItemForm({
         minItemPurchases: parseInt(formData.minItemPurchases.toString()),
         sortOrder: parseInt(formData.sortOrder.toString()),
         tags: formData.tags.split(',').map(t => t.trim()).filter(Boolean),
+        delivers: delivers.menuItemId
+          ? { menuItemId: delivers.menuItemId, menuItemName: delivers.menuItemName, variantName: delivers.variantName || null, quantity: delivers.quantity }
+          : null,
         ...(locationId ? { locationId } : {}),
       }
 
@@ -666,6 +701,91 @@ function StoreItemForm({
                 {...sortOrderFocus}
               />
             </div>
+          </div>
+
+          {/* ── Qué se entrega (10/12/2026) ── */}
+          <div className="bg-primary/5 p-4 sm:p-5 rounded-2xl border border-primary/20 space-y-4">
+            <div className="flex items-center gap-2">
+              <Package size={16} className="text-primary" />
+              <label className="text-sm font-bold uppercase tracking-wider text-muted-foreground">
+                Qué se entrega
+              </label>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Elegí el producto de tu carta que recibe el cliente. Así, al canjearlo, la cocina recibe la comanda
+              «CANJE», el inventario lo descuenta y, si ese producto está pausado o agotado, el premio deja de
+              ofrecerse. Si el premio no es un producto (una experiencia, un descuento), dejalo en «Nada de la carta».
+            </p>
+
+            {delivers.menuItemId ? (
+              <div className="flex flex-wrap items-center gap-3 px-3 py-3 rounded-xl bg-background border border-border/60">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold break-words">{delivers.menuItemName || 'Producto de la carta'}</p>
+                  <p className="text-xs text-muted-foreground">Se entrega al canjear</p>
+                </div>
+                {(() => {
+                  const variants = categories.flatMap(c => c.items).find(i => i._id === delivers.menuItemId)?.variants ?? []
+                  return variants.length > 0 ? (
+                    <select
+                      value={delivers.variantName}
+                      onChange={e => setDelivers({ ...delivers, variantName: e.target.value })}
+                      className="px-3 py-2 rounded-lg border-2 border-border/60 bg-muted/40 text-sm outline-none"
+                      aria-label="Variante"
+                    >
+                      <option value="">Sin variante</option>
+                      {variants.map(v => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  ) : null
+                })()}
+                <label className="flex items-center gap-2 text-sm">
+                  Cantidad
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={delivers.quantity}
+                    onChange={e => setDelivers({ ...delivers, quantity: Math.min(20, Math.max(1, parseInt(e.target.value) || 1)) })}
+                    className="w-16 px-2 py-2 rounded-lg border-2 border-border/60 bg-muted/40 text-sm outline-none"
+                  />
+                </label>
+                <Button type="button" variant="outline" size="sm" onClick={() => setDelivers({ menuItemId: '', menuItemName: '', variantName: '', quantity: 1 })}>
+                  Quitar
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm font-medium px-3 py-2 rounded-xl bg-muted/40 border border-border/40">Nada de la carta (no descuenta inventario)</p>
+            )}
+
+            <div className="relative">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={deliversSearch}
+                onChange={e => setDeliversSearch(e.target.value)}
+                placeholder={menuLoading ? 'Cargando la carta…' : 'Buscar el producto que se entrega…'}
+                className="w-full pl-9 pr-4 py-2.5 rounded-xl border-2 border-border/60 bg-muted/40 focus:border-primary/40 outline-none transition-all text-sm"
+              />
+            </div>
+            {deliversSearch.trim().length >= 2 && (
+              <div className="max-h-56 overflow-y-auto rounded-xl border border-border/60 divide-y divide-border/40">
+                {deliversOptions
+                  .filter(i => deliversMatch([i.name]))
+                  .slice(0, 30)
+                  .map(i => (
+                    <button
+                      key={i._id}
+                      type="button"
+                      onClick={() => {
+                        setDelivers({ menuItemId: i._id, menuItemName: i.name, variantName: '', quantity: 1 })
+                        setDeliversSearch('')
+                      }}
+                      className="w-full text-left px-3 py-2.5 hover:bg-muted/50 transition-colors"
+                    >
+                      <span className="text-sm font-medium">{i.name}</span>
+                      <span className="block text-xs text-muted-foreground">{i.categoryName}</span>
+                    </button>
+                  ))}
+              </div>
+            )}
           </div>
 
           {/* ── Configuración de recurrencia (opcional) ── */}

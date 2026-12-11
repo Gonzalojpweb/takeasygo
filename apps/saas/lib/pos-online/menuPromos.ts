@@ -82,7 +82,7 @@ export function applyPosMenuPromos(
   let changed = false
   drafts.forEach((draft, i) => {
     const input = inputs[i]
-    if (!input || draft.posDiscount) return
+    if (!input || draft.posDiscount || input.reward) return
     const product = products.get(input.productId)
     const hit = posPromoLineDiscount(
       {

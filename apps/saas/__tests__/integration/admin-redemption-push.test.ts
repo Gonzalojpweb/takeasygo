@@ -7,6 +7,7 @@ import Tenant from '@/models/Tenant'
 import LoyaltyMember from '@/models/LoyaltyMember'
 import StoreItem from '@/models/StoreItem'
 import StoreRedemption from '@/models/StoreRedemption'
+import Location from '@/models/Location'
 import { hashPhone } from '@/lib/crypto'
 import { sendAdminRedemptionPushNotification } from '@/lib/push'
 import { verifyMemberToken } from '@/lib/memberToken'
@@ -74,6 +75,9 @@ beforeEach(async () => {
     pointsConfig: { welcomePoints: 100 },
     store: { enabled: true, redemptionExpiryHours: 24 },
   })
+  // 10/12/2026: el canje sin compra lleva sede; con una sola, se usa esa.
+  process.env.ENCRYPTION_KEY = Buffer.alloc(32, 5).toString('base64')
+  await Location.create({ tenantId: tenant._id, slug: 'centro', name: 'Sede Centro', address: 'Calle 1', isActive: true })
   member = await LoyaltyMember.create({
     tenantId: tenant._id,
     name: 'María',

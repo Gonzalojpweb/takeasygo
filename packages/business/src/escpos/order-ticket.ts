@@ -373,8 +373,10 @@ export function buildOrderTicket<B extends EscPosBuilder = EscPosBuilder>(
         lastCategory = null
       }
 
+      // 10/12/2026: el canje del Club sale marcado para que la cocina no lo
+      // confunda con un plato cobrado (va a $0).
       if (item.itemType === 'reward') {
-        t.text('[RECOMPENSA]')
+        t.text('*** CANJE DEL CLUB ***', { bold: true })
       }
 
       const displayName = item.name.toUpperCase()

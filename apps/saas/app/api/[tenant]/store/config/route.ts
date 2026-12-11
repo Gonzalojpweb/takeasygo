@@ -85,7 +85,12 @@ export async function PUT(
       redemptionExpiryHours,
       locationId,
       maxRewardsPerOrder,
+      redemptionKitchenMode,
     } = body
+
+    if (redemptionKitchenMode !== undefined && redemptionKitchenMode !== 'on_accept' && redemptionKitchenMode !== 'on_arrival') {
+      return NextResponse.json({ error: 'Modo de comanda del canje inválido' }, { status: 400 })
+    }
 
     // Premios por pedido: entero entre 1 y el tope técnico (5)
     if (
@@ -110,6 +115,7 @@ export async function PUT(
     if (maxRewardsPerOrder !== undefined) updateData['store.maxRewardsPerOrder'] = maxRewardsPerOrder
     if (redemptionExpiryHours !== undefined) updateData['store.redemptionExpiryHours'] = redemptionExpiryHours
     if (locationId !== undefined) updateData['store.locationId'] = locationId
+    if (redemptionKitchenMode !== undefined) updateData['store.redemptionKitchenMode'] = redemptionKitchenMode
 
     const updatedTenant = await Tenant.findOneAndUpdate(
       { _id: tenant._id },

@@ -51,6 +51,9 @@ import { ConfirmDialog } from "../shared/ConfirmDialog"
 import { DiscountDialog } from "../shared/DiscountDialog"
 import { PriceAdjustDialog } from "../shared/PriceAdjustDialog"
 import { NetworkBenefitDialog } from "../shared/NetworkBenefitDialog"
+import { ClubRewardDialog, type ClubRewardPick } from "../shared/ClubRewardDialog"
+import { ClubRequestsPanel } from "../shared/ClubRequestsPanel"
+import { fetchClubRequests } from "../../services/club"
 import { useDiscountPolicy, evaluateForCurrentUser } from "../../services/discount-policy"
 import { formatCurrency, timeAgo } from "../../utils/format"
 import { fireCourse, recordPayments, takeOfflineInvoiceReason, settleToDelivered, setOrderCustomerPhone, voidSentItem, type ItemVoidReason, discountOrderLine, removeOrderLineDiscount, discountTable, removeTableDiscounts, type DiscountRequest, discountOrder, discountOrderLines, expectedDiscountCents, DISCOUNT_REASONS, reprintComanda, applyNetworkBenefit, cancelOrder, adjustOrderPrice, adjustOrderLinesPrice, removeOrderPriceAdjust, adjustTablePrice, removeTablePriceAdjust, PRICE_ADJUST_REASONS, type PriceAdjustRequest } from "../../services/order"
@@ -122,6 +125,8 @@ const COUNTER_VIEWS: ViewDef[] = [
 
 interface CartItem extends OrderItem {
   product: Product
+  /** Canje del Club (10/12/2026): puntos que descuenta esta línea «CANJE». */
+  clubPoints?: number
 }
 
 
@@ -179,6 +184,22 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
   const [sendToKitchen, setSendToKitchen] = useState(true)
   /** Celular del cliente para el club (opcional, se pide al cobrar). */
   const [clubPhone, setClubPhone] = useState("")
+  // Canje del Club (10/12/2026): diálogo para cargar una línea «CANJE» a $0.
+  const [clubRewardOpen, setClubRewardOpen] = useState(false)
+  // Canje sin compra (10/12/2026): bandeja «Canjes» y cuántos esperan en el local.
+  const [clubRequestsOpen, setClubRequestsOpen] = useState(false)
+  const [clubArrived, setClubArrived] = useState(0)
+  useEffect(() => {
+    if (!tenantId) return
+    let alive = true
+    const tick = () => {
+      if (document.visibilityState !== "visible" || !navigator.onLine) return
+      fetchClubRequests(tenantId).then((d) => alive && setClubArrived(d.arrived.length)).catch(() => {})
+    }
+    tick()
+    const t = setInterval(tick, 20_000)
+    return () => { alive = false; clearInterval(t) }
+  }, [tenantId])
   const [lastSale, setLastSale] = useState<{ total: number; sentToKitchen: boolean; invoices?: FiscalDocumentSummary[]; parts?: CheckoutPart[]; cashReceivedCents?: number | null; tip?: CheckoutTip | null } | null>(null)
   // Factura electrónica (Fase 5): config del comercio y elección del cobro actual.
   const [fiscalConfig, setFiscalConfig] = useState<FiscalConfig>(OFF_CONFIG)
@@ -638,6 +659,12 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
   const chargeTotal = useMemo(
     () => cartNetTotal + sentTotal,
     [cartNetTotal, sentTotal]
+  )
+  // Canje del Club (10/12/2026): una venta o mesa solo con canjes va a $0 y
+  // igual se cierra (sale la comanda y queda en la caja).
+  const hasRewardToSettle = useMemo(
+    () => cart.some((i) => i.reward) || unpaidTableOrders.some((o) => o.items.some((i) => i.itemType === "reward")),
+    [cart, unpaidTableOrders]
   )
 
   // Fuera de los bloques por vista (ahí TS ya acotó `view`).
@@ -1225,6 +1252,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
   // Fase B: las líneas del carrito se tocan por POSICIÓN (dos líneas del
   // mismo producto con distinta nota u opciones son independientes).
   const handleUpdateQuantity = useCallback((index: number, quantity: number) => {
+    if (quantity > 0 && cart[index]?.reward) return // el canje se quita entero
     if (quantity <= 0) {
       const isEmptying = removeCartLine(cart, index).length === 0
       setCart((prev) => removeCartLine(prev, index))
@@ -1246,6 +1274,44 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
     setCart((prev) => removeCartLine(prev, index))
     if (isEmptying) maybeFreeDraft(selectedTableId)
   }, [cart, selectedTableId, maybeFreeDraft])
+
+  // Canje del Club: la línea entra a $0 y no cambia de cantidad (se quita
+  // entera). Los puntos se descuentan al enviar la ronda o al cobrar.
+  const handleClubRewardPick = useCallback((pick: ClubRewardPick) => {
+    if (!tenantId) return
+    const isFirstItem = cart.length === 0
+    const product: Product = products.find((p) => p.id === pick.line.productId) ?? {
+      id: pick.line.productId || `canje-${crypto.randomUUID()}`,
+      tenantId,
+      name: pick.line.name,
+      description: "",
+      price: 0,
+      category: "Canje del Club",
+      isAvailable: true,
+    }
+    const line: CartItem = {
+      product,
+      productId: pick.line.productId,
+      name: pick.line.name,
+      quantity: pick.line.quantity,
+      unitPrice: 0,
+      total: 0,
+      itemType: "reward",
+      reward: pick.reward,
+      clubPoints: pick.points,
+    }
+    setCart((prev) => [...prev, line])
+    if (pick.reward.storeItemId) setClubPhone(pick.phone)
+    if (isFirstItem) maybeOccupyForLoading(selectedTableId)
+    setClubRewardOpen(false)
+    showToast(`Canje cargado: ${pick.label}. Se confirma al ${selectedTableId ? "enviar la ronda" : "cobrar"}.`, "success")
+  }, [tenantId, cart.length, products, selectedTableId, maybeOccupyForLoading, showToast])
+
+  const clubRewardsInCart = useMemo(() => ({
+    count: cart.filter((i) => i.reward?.storeItemId).length,
+    points: cart.reduce((s, i) => s + (i.clubPoints ?? 0), 0),
+    redemptionIds: cart.map((i) => i.reward?.redemptionId).filter((id): id is string => Boolean(id)),
+  }), [cart])
 
   const handleComboConfirm = useCallback((combo: Product, units: ComboUnit[]) => {
     setBuildingCombo(null)
@@ -1284,7 +1350,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
     })
   }, [cart, scene])
 
-  const isConfigurableLine = useCallback((index: number) => !cart[index]?.comboInstanceId && Boolean(cart[index]?.product?.modifiers?.length), [cart])
+  const isConfigurableLine = useCallback((index: number) => !cart[index]?.comboInstanceId && !cart[index]?.reward && Boolean(cart[index]?.product?.modifiers?.length), [cart])
 
   const showErrorToast = useCallback((message: string) => {
     setToast({ message, type: "error" })
@@ -1306,6 +1372,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
         ...comboWireFields(item),
         ...(item.notes ? { notes: item.notes } : {}),
         ...(item.course ? { course: item.course } : {}),
+        ...(item.reward ? { reward: item.reward } : {}),
       })),
     [cart]
   )
@@ -1325,7 +1392,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
       ownOrderIdsRef.current.add(roundId)
       await sendWaiterOrderToKitchen(
         {
-          createOrder: (tableId, items) => createOrder(tableId, items, undefined, undefined, { id: roundId, holdCourses: courseHolds.held }),
+          createOrder: (tableId, items) => createOrder(tableId, items, undefined, undefined, { id: roundId, holdCourses: courseHolds.held, clubPhone }),
           readTable: (tableId) => db.diningTable.get(tableId),
           occupyTable,
           bindTableOrder,
@@ -1351,7 +1418,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
     } finally {
       setPaying(false)
     }
-  }, [tenantId, selectedTableId, cart.length, paying, createOrder, occupyTable, bindTableOrder, confirmOrder, confirmAndSendToKitchen, cartToOrderItems, showToast, showErrorToast, courseHolds])
+  }, [tenantId, selectedTableId, cart.length, paying, createOrder, occupyTable, bindTableOrder, confirmOrder, confirmAndSendToKitchen, cartToOrderItems, showToast, showErrorToast, courseHolds, clubPhone])
 
   // ── Marcha (piloto 06/11): saca de la espera un tiempo de la mesa ──────
   // Cada ronda que tenga ese tiempo en espera marcha (la cocina imprime
@@ -1431,6 +1498,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
         let order = await createOrder(tableId, cartToOrderItems(), undefined, undefined, {
           id: orderId,
           status: keepForKitchen ? "confirmed" : "pending",
+          clubPhone,
         })
 
         // La mesa ya puede estar ocupada por la carga en curso (draft, sin
@@ -1657,12 +1725,12 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
       pendingOrderIdRef.current = orderId
       ownOrderIdsRef.current.add(orderId)
       const kitchen = sendToKitchen
-      await createOrder(`mostrador-${Date.now()}`, cartToOrderItems(), undefined, undefined, { id: orderId, status: kitchen ? "confirmed" : "pending" })
+      await createOrder(`mostrador-${Date.now()}`, cartToOrderItems(), undefined, undefined, { id: orderId, status: kitchen ? "confirmed" : "pending", clubPhone })
       setMostradorBenefitScan({ orderId, kitchen })
     } catch (err) {
       showErrorToast(describePosError(err, "No se pudo preparar la venta para el beneficio. Intentá de nuevo."))
     }
-  }, [tenantId, cart.length, paying, mostradorDiscount, mostradorPriceAdjust, mostradorLineDiscounts, mostradorLineAdjusts, sendToKitchen, createOrder, cartToOrderItems, showErrorToast])
+  }, [tenantId, cart.length, paying, mostradorDiscount, mostradorPriceAdjust, mostradorLineDiscounts, mostradorLineAdjusts, sendToKitchen, createOrder, cartToOrderItems, showErrorToast, clubPhone])
 
   const handleNewSale = useCallback(() => {
     const pendingBenefit = mostradorBenefitRef.current
@@ -1963,7 +2031,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
                   </div>
                   {tableOrders.flatMap((o) => o.items).map((item, idx) => (
                     <div key={`${item.productId}-${idx}`} style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--font-size-sm)", marginTop: 4 }}>
-                      <span>{item.quantity}× {item.name}</span>
+                      <span>{item.quantity}× {item.name}{item.itemType === "reward" ? " · CANJE" : ""}</span>
                       <span>{formatCurrency(item.total)}</span>
                     </div>
                   ))}
@@ -1982,10 +2050,21 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
                 isConfigurable={isConfigurableLine}
                 total={cartNetTotal}
                 promoOf={promoOf}
+                footerContent={
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ width: "100%", marginBottom: "var(--sp-2)" }}
+                    onClick={() => setClubRewardOpen(true)}
+                    disabled={paying}
+                  >
+                    🎁 Canje del Club
+                  </button>
+                }
                 primaryAction={{
                   label: cart.length > 0 ? "Revisar pedido" : "Cobrar cuenta",
                   onClick: () => setScene(cart.length > 0 ? "revision" : "cobro"),
-                  disabled: cart.length === 0 && chargeTotal === 0,
+                  disabled: cart.length === 0 && chargeTotal === 0 && !hasRewardToSettle,
                 }}
               />
             </>
@@ -1999,6 +2078,15 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
               {isMostrador && (
                 <button className="btn btn-secondary" onClick={() => setScene("mostrador_entregas")}>
                   <PackageCheck size={18} aria-hidden /> Para entregar{pickupOrders.length > 0 ? ` (${pickupOrders.length})` : ""}
+                </button>
+              )}
+              {isMostrador && (
+                <button
+                  className={`btn ${clubArrived > 0 ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => setClubRequestsOpen(true)}
+                  title="Canjes del Club hechos en la app"
+                >
+                  🎁 Canjes{clubArrived > 0 ? ` (${clubArrived} en el local)` : ""}
                 </button>
               )}
               <button className="btn btn-secondary" onClick={() => setShowCustomerSearch(true)}>
@@ -2036,7 +2124,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
                 + Agregar más
               </button>
               {!isMostrador && cart.length > 0 && (
-                <button className="btn btn-secondary" onClick={() => setScene("cobro")} disabled={paying || chargeTotal === 0}>
+                <button className="btn btn-secondary" onClick={() => setScene("cobro")} disabled={paying || (chargeTotal === 0 && !hasRewardToSettle)}>
                   Cobrar {formatCurrency(chargeTotal)}
                 </button>
               )}
@@ -2047,7 +2135,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
               {paying ? "Enviando…" : "Enviar a cocina"}
             </button>
           ) : (
-            <button className="btn btn-primary btn-lg" onClick={() => setScene("cobro")} disabled={paying || chargeTotal === 0}>
+            <button className="btn btn-primary btn-lg" onClick={() => setScene("cobro")} disabled={paying || (chargeTotal === 0 && !hasRewardToSettle)}>
               Cobrar {formatCurrency(chargeTotal)}
             </button>
           ),
@@ -2192,7 +2280,7 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
         })
         break
     }
-  }, [scene, view, selectedTable, tableActivity, now, handleTableTransition, cart, cartTotal, cartNetTotal, sentTotal, promoOf, chargeTotal, tableOrders, unpaidTableOrders, paying, lastSale, handleSendToKitchen, customer, entrantesSubView, connected, selectedOrder, selectedKanbanOrder, rejectingId, appOrderBusyId, setContextPanel, setActionBar, handleUpdateQuantity, handleRemoveItem, handleEditNote, handleEditOptions, isConfigurableLine, handleBillRequest, handlePrintPrecuenta, moveBusy, pickupOrders, reservationsByTable, reservationBusyId, handleReservationAction, handleNewSale, handleRejectOrder, handleAcceptOrder, handleConfirmTransfer, handleAdvanceAppOrder, activeCourse, courseHolds.held, firingCourse, handleFireCourse, canAuthorize, role, voidTableBusy, handleVoidTable])
+  }, [scene, view, selectedTable, tableActivity, now, handleTableTransition, cart, cartTotal, cartNetTotal, sentTotal, promoOf, chargeTotal, tableOrders, unpaidTableOrders, paying, lastSale, handleSendToKitchen, customer, entrantesSubView, connected, selectedOrder, selectedKanbanOrder, rejectingId, appOrderBusyId, setContextPanel, setActionBar, handleUpdateQuantity, handleRemoveItem, handleEditNote, handleEditOptions, isConfigurableLine, handleBillRequest, handlePrintPrecuenta, moveBusy, pickupOrders, reservationsByTable, reservationBusyId, handleReservationAction, handleNewSale, handleRejectOrder, handleAcceptOrder, handleConfirmTransfer, handleAdvanceAppOrder, activeCourse, courseHolds.held, firingCourse, handleFireCourse, canAuthorize, role, voidTableBusy, handleVoidTable, hasRewardToSettle, clubArrived])
 
   // Hoja de personalización: misma para Salón y Mostrador, sobre la grilla.
   // Si se cambió de pantalla con la hoja abierta, no vuelve a aparecer sola.
@@ -2834,6 +2922,23 @@ export function CounterDashboard({ role, features = ALL_FEATURES }: { role?: str
             void runDiscount(async () => { await applyNetworkBenefit(tenantId, benefitOrder.id, code); setBenefitOpen(false) }, "Beneficio de la red aplicado")
           }}
           onCancel={() => setBenefitOpen(false)}
+        />
+      )}
+      {clubRequestsOpen && tenantId && (
+        <ClubRequestsPanel
+          tenantId={tenantId}
+          jwt={jwt}
+          onClose={() => setClubRequestsOpen(false)}
+          onCount={setClubArrived}
+        />
+      )}
+      {clubRewardOpen && tenantId && (
+        <ClubRewardDialog
+          tenantId={tenantId}
+          initialPhone={clubPhone}
+          inCart={clubRewardsInCart}
+          onPick={handleClubRewardPick}
+          onClose={() => setClubRewardOpen(false)}
         />
       )}
       {mostradorBenefitScan && tenantId && (

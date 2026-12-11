@@ -13,6 +13,7 @@ import { requireAuth, requireTenantRole, MANAGE_ROLES } from '@/lib/apiAuth'
 import { enforcePermissionForRequest } from '@/lib/rbac'
 import { guardRequestLocation, guardSharedOrLocation, scopedLocationIds } from '@/lib/location-scope'
 import { canAccess } from '@/lib/plans'
+import { assertDeliversInMenus, filterOfferedRewards, parseDeliversInput } from '@/lib/club/reward-delivery'
 
 export async function GET(
   request: NextRequest,
@@ -96,6 +97,12 @@ export async function GET(
       $or: [tenantQuery, globalQuery],
     }).sort({ sortOrder: 1, createdAt: -1 }).lean()
 
+    // 10/12/2026: al cliente no se le ofrece un premio cuyo producto no está
+    // disponible hoy en la sede. El admin ve todos.
+    if (!isAdmin && locationId) {
+      return NextResponse.json({ items: await filterOfferedRewards(items as Array<{ delivers?: null }>, tenantId, locationId) })
+    }
+
     return NextResponse.json({ items })
   } catch (error) {
     console.error('[Store Items GET] Error:', error)
@@ -151,6 +158,15 @@ export async function POST(
       return NextResponse.json({ error: 'Faltan campos obligatorios' }, { status: 400 })
     }
 
+    // Qué entrega el premio (10/12/2026): producto de la carta o nada físico.
+    let delivers: ReturnType<typeof parseDeliversInput> = null
+    try {
+      delivers = parseDeliversInput(body.delivers)
+      if (delivers) delivers.menuItemName = (await assertDeliversInMenus(tenant._id, locationId || null, delivers)).menuItemName
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : 'Producto inválido' }, { status: 400 })
+    }
+
     // Ítem de una sede o compartido (null): un usuario de sede solo crea
     // ítems de sus sedes.
     const sedeError = await guardSharedOrLocation(request, locationId || null, 'Sede no encontrada')
@@ -174,6 +190,7 @@ export async function POST(
       sortOrder: sortOrder || 0,
       isFeatured: isFeatured || false,
       locationId: locationId || null,
+      delivers,
     })
 
     return NextResponse.json({ item }, { status: 201 })

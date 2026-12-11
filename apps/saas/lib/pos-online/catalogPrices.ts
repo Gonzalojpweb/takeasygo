@@ -282,6 +282,8 @@ export async function assertOrderAgainstCatalog(
   const products = await loadPosCatalog(tenantId, locationId)
   const groups = new Map<string, PosOrderItemInput[]>()
   for (const item of items) {
+    // Canje del Club: va a $0 y lo valida lib/club/pos-rewards (no la carta).
+    if (item.reward) continue
     if (item.comboInstanceId) {
       const group = groups.get(item.comboInstanceId) ?? []
       group.push(item)

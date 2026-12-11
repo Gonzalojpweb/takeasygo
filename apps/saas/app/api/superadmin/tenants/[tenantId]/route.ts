@@ -115,6 +115,10 @@ export async function PUT(
     if (features?.whatsappOrderMercadoPago !== undefined) {
       updateSet['features.whatsappOrderMercadoPago'] = !!features.whatsappOrderMercadoPago
     }
+    // Aviso por WhatsApp a la sede cuando un cliente llega a retirar un canje (10/12/2026).
+    if (features?.whatsappRedemptionNotify !== undefined) {
+      updateSet['features.whatsappRedemptionNotify'] = !!features.whatsappRedemptionNotify
+    }
     if (features?.crm !== undefined) {
       updateSet['features.crm.enabled'] = !!features.crm?.enabled
     }

@@ -20,6 +20,8 @@ interface StoreConfig {
   enableCheckoutRedemption: boolean
   redemptionExpiryHours: number
   maxRewardsPerOrder: number
+  /** Canje sin compra: cuándo sale la comanda de cocina. */
+  redemptionKitchenMode: 'on_accept' | 'on_arrival'
 }
 
 interface Props {
@@ -36,6 +38,7 @@ export default function StoreSettings({ tenantSlug }: Props) {
     enableCheckoutRedemption: false,
     redemptionExpiryHours: 24,
     maxRewardsPerOrder: 1,
+    redemptionKitchenMode: 'on_accept',
   })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -62,6 +65,7 @@ export default function StoreSettings({ tenantSlug }: Props) {
           enableCheckoutRedemption: typeof fetchedConfig.enableCheckoutRedemption === 'boolean' ? fetchedConfig.enableCheckoutRedemption : false,
           redemptionExpiryHours: typeof fetchedConfig.redemptionExpiryHours === 'number' ? fetchedConfig.redemptionExpiryHours : 24,
           maxRewardsPerOrder: typeof fetchedConfig.maxRewardsPerOrder === 'number' ? fetchedConfig.maxRewardsPerOrder : 1,
+          redemptionKitchenMode: fetchedConfig.redemptionKitchenMode === 'on_arrival' ? 'on_arrival' : 'on_accept',
         })
       }
     } catch (err: any) {
@@ -286,6 +290,26 @@ export default function StoreSettings({ tenantSlug }: Props) {
               }
               className="w-20 text-center font-bold"
             />
+          </div>
+
+          <div className="flex flex-col gap-3 p-4 sm:p-6 rounded-2xl bg-muted/30 border border-border/40">
+            <div>
+              <Label className="text-base font-bold" htmlFor="redemption-kitchen-mode">
+                Comanda del canje sin compra
+              </Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Cuando el cliente marca «Ya estoy en el local» siempre sale el ticket de canje en caja. Elegí cuándo sale la comanda a cocina.
+              </p>
+            </div>
+            <select
+              id="redemption-kitchen-mode"
+              value={config.redemptionKitchenMode}
+              onChange={(e) => setConfig({ ...config, redemptionKitchenMode: e.target.value === 'on_arrival' ? 'on_arrival' : 'on_accept' })}
+              className="h-11 rounded-xl border border-border bg-background px-3 text-sm font-semibold"
+            >
+              <option value="on_accept">Cuando la caja valida el QR del cliente (recomendado)</option>
+              <option value="on_arrival">Sola, apenas el cliente avisa que llegó</option>
+            </select>
           </div>
 
           <div className="flex items-center gap-1.5 px-1">

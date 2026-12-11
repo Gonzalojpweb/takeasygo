@@ -17,67 +17,18 @@ import { rateLimit } from '@/lib/rateLimit'
 import { canAccess } from '@/lib/plans'
 import { writeCustomerEvent } from '@/lib/events-server'
 import { sendAdminRedemptionPushNotification, shouldSendAdminRedemptionPush } from '@/lib/push'
-import { verifyMemberToken } from '@/lib/memberToken'
-import { getSessionUser } from '@/lib/apiAuth'
+import { resolveMemberId } from '@/lib/club/member-auth'
+import {
+  RedemptionFlowError,
+  assertRewardAvailableAt,
+  decorateMemberRedemptions,
+  newStandaloneFields,
+  onRedemptionArrived,
+  resolveRedemptionLocation,
+} from '@/lib/club/redemption-flow'
+import { expiryAfterArrival } from '@/lib/club/redemption-code'
 import mongoose from 'mongoose'
 import { evaluateRewardRedemption, isPendingAdvanceBlocking } from '@takeasygo/business'
-
-/**
- * La identidad del miembro NO viene del body/query (antes cualquiera con un
- * memberId ajeno podía canjear puntos). Se resuelve por:
- *  1. `x-member-token` (JWT del club, flujo menú público), o
- *  2. sesión NextAuth con miembro linkeado al userId (flujo app
- *     /app/profile/club), con fallback por email + auto-link.
- */
-async function resolveMemberId(
-  request: NextRequest,
-  tenantId: mongoose.Types.ObjectId
-): Promise<string | NextResponse> {
-  const token = request.headers.get('x-member-token')
-  if (token) {
-    const verification = await verifyMemberToken(token)
-    if (!verification.valid) {
-      return NextResponse.json({ error: 'Token de miembro inválido' }, { status: 401 })
-    }
-    if (verification.payload.tenantId !== tenantId.toString()) {
-      return NextResponse.json({ error: 'Token de otro tenant' }, { status: 403 })
-    }
-    return verification.payload.memberId
-  }
-
-  // Sesión NextAuth. Los consumidores de la app tienen tenantId nulo por
-  // diseño (auth.config.ts), así que NO se filtra por user.tenantId: la
-  // query del miembro ya va scoping por el tenantId de la URL.
-  const user = await getSessionUser(request)
-  if (user?.id) {
-    const member = await LoyaltyMember.findOne({
-      userId: user.id,
-      tenantId,
-      status: 'active',
-    }).select('_id')
-    if (member) return member._id.toString()
-
-    // Fallback: miembro creado en checkout/onboarding sin userId (solo
-    // email). Linkear al pasar — misma lógica que /loyalty/me.
-    const emailLower = user.email?.toLowerCase().trim()
-    if (emailLower) {
-      const byEmail = await LoyaltyMember.findOne({
-        email: emailLower,
-        tenantId,
-        status: 'active',
-      }).select('_id')
-      if (byEmail) {
-        await LoyaltyMember.updateOne(
-          { _id: byEmail._id },
-          { $set: { userId: user.id } }
-        )
-        return byEmail._id.toString()
-      }
-    }
-  }
-
-  return NextResponse.json({ error: 'Token de miembro requerido' }, { status: 401 })
-}
 
 export async function POST(
   request: NextRequest,
@@ -102,7 +53,9 @@ export async function POST(
     }
 
     const body = await request.json()
-    const { storeItemId, locationId } = body
+    const { storeItemId } = body
+    // 10/12/2026: «Ya estoy en el local» al canjear (el ticket sale en caja).
+    const arrivedNow = body.arrived === true
 
     if (!storeItemId) {
       return NextResponse.json({ error: 'Falta storeItemId' }, { status: 400 })
@@ -111,6 +64,18 @@ export async function POST(
     const resolvedMemberId = await resolveMemberId(request, tenant._id)
     if (resolvedMemberId instanceof NextResponse) return resolvedMemberId
     const memberId = resolvedMemberId
+
+    // Canje sin compra (10/12/2026): sede obligatoria (si el comercio tiene
+    // una sola, esa) y, si el premio entrega un producto, disponible hoy ahí.
+    let locationId: mongoose.Types.ObjectId
+    try {
+      locationId = await resolveRedemptionLocation(tenant._id, body.locationId)
+      const offered = await StoreItem.findOne({ _id: storeItemId, tenantId: tenant._id, isActive: true }).select('name delivers').lean<{ name: string; delivers?: unknown }>()
+      if (offered) await assertRewardAvailableAt(tenant._id, locationId, offered)
+    } catch (err) {
+      if (err instanceof RedemptionFlowError) return NextResponse.json({ error: err.message }, { status: err.status })
+      throw err
+    }
 
     // Rate limiting: max 5 intentos de canje por miembro en 60 segundos
     const rl = await rateLimit(`redeem:${tenantSlug}:${memberId}`, 5, 60_000)
@@ -252,7 +217,9 @@ export async function POST(
 
       // Calcular expiración
       const expiryHours = tenant.store.redemptionExpiryHours || 24
-      const expiresAt = new Date(Date.now() + expiryHours * 60 * 60 * 1000)
+      const plainExpiry = new Date(Date.now() + expiryHours * 60 * 60 * 1000)
+      // Ya en el local: al menos 2 h para que no venza mientras espera.
+      const expiresAt = arrivedNow ? expiryAfterArrival(plainExpiry, new Date()) : plainExpiry
 
       // Crear redención
       const redemption = new StoreRedemption({
@@ -264,7 +231,8 @@ export async function POST(
         status: 'pending',
         source: 'standalone',
         expiresAt,
-        ...(locationId ? { locationId } : {}),
+        locationId,
+        ...newStandaloneFields(arrivedNow),
       })
       await redemption.save({ session })
 
@@ -344,7 +312,7 @@ export async function POST(
         },
         metadata: {
           source: 'loyalty',
-          ...(locationId ? { locationId } : {}),
+          locationId: String(locationId),
         },
       }).catch(err => console.error('[Store Redemptions] reward_redeemed event error:', err))
 
@@ -365,6 +333,16 @@ export async function POST(
         ).catch(err => console.error('[Store Redemptions] admin redemption push error:', err))
       }
 
+      // Cliente ya en el local: ticket en caja, WhatsApp y (si el comercio
+      // lo configuró) la comanda. Nunca revierte el canje si algo falla.
+      let arrival: Awaited<ReturnType<typeof onRedemptionArrived>> | null = null
+      if (arrivedNow) {
+        arrival = await onRedemptionArrived(redemption.toObject() as never).catch((err) => {
+          console.error('[Store Redemptions] efectos de llegada:', err)
+          return null
+        })
+      }
+
       // Sincronizar con wallet (async, no bloqueante)
       if (member.wallet?.googleObjectId) {
         setImmediate(async () => {
@@ -376,8 +354,11 @@ export async function POST(
         })
       }
 
+      const safeRedemption = redemption.toObject() as unknown as Record<string, unknown>
+      delete safeRedemption.qrSecretEnc
       return NextResponse.json({
-        redemption,
+        redemption: safeRedemption,
+        arrival,
         item,
         member: {
           name: member.name,
@@ -427,7 +408,8 @@ export async function GET(
       .sort({ createdAt: -1 })
       .lean()
 
-    return NextResponse.json({ redemptions })
+    // Etapa (guardado, en el local, preparando, entregado), sede y venta.
+    return NextResponse.json({ redemptions: await decorateMemberRedemptions(redemptions as never[]) })
   } catch (error) {
     console.error('[Store Redemptions GET] Error:', error)
     return NextResponse.json({ error: 'Error al obtener redenciones' }, { status: 500 })

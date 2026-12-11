@@ -3334,6 +3334,154 @@
     }
    }
   },
+  "/api/{tenant}/pos/club/requests": {
+   "get": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "get_api_tenant_pos_club_requests",
+    "summary": "bandeja «Canjes» del POS (10/12/2026)",
+    "description": "GET /api/[tenant]/pos/club/requests — bandeja «Canjes» del POS (10/12/2026)\nCanjes sin compra de la sede: «en el local» (el cliente avisó que llegó,\nordenados por llegada), «preparando» (ya validados, venta a $0 abierta) y\n«guardados» (todavía no llegaron). Nombre y últimos 4 del celular para que\nla caja compare con la persona; nunca el código completo ni el celular.\n\nFuente: `apps/saas/app/api/[tenant]/pos/club/requests/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay"
+   }
+  },
+  "/api/{tenant}/pos/club/requests/resolve": {
+   "post": {
+    "tags": [
+     "POS online (SaaS)"
+    ],
+    "operationId": "post_api_tenant_pos_club_requests_resolve",
+    "summary": "¿de qué canje es?",
+    "description": "POST /api/[tenant]/pos/club/requests/resolve { code } — ¿de qué canje es?\nLa caja escanea el QR (o tipea el código manual / fijo) desde la bandeja.\nDevuelve el id del canje para cargarlo en la venta; NO lo entrega: la\nverificación del código y la entrega atómica las hace el alta de la venta\n(POST /pos/orders con reward { redemptionId, code }).\n\nFuente: `apps/saas/app/api/[tenant]/pos/club/requests/resolve/route.ts`",
+    "parameters": [
+     {
+      "name": "tenant",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "Slug o id del comercio (el JWT del POS debe ser de ese comercio)."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Validación",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Sin autenticación o token vencido",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Rol o capability insuficiente, o sede ajena",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PosError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "PosBearer": []
+     }
+    ],
+    "x-pos-capability": "orders.pay",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/{tenant}/pos/config/counter": {
    "get": {
     "tags": [

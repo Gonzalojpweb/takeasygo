@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Inbox, Copy, CheckCircle2, RefreshCw, Package, User } from 'lucide-react'
+import { Inbox, CheckCircle2, RefreshCw, Package, User } from 'lucide-react'
 import { toast } from 'sonner'
 import { formatDistanceToNow } from 'date-fns'
 import { es } from 'date-fns/locale'
@@ -17,6 +17,8 @@ interface PendingRedemption {
   createdAt: string
   memberId: { _id: string; name: string } | null
   storeItemId: { _id: string; name: string; imageUrl?: string } | null
+  /** 10/12/2026: el cliente avisó que está en el local. */
+  fulfillment?: { stage?: 'saved' | 'arrived'; arrivedAt?: string | null } | null
 }
 
 interface Props {
@@ -36,6 +38,8 @@ export default function PendingRedemptions({ tenantSlug }: Props) {
   const [items, setItems] = useState<PendingRedemption[]>([])
   const [loading, setLoading] = useState(true)
   const [claimingId, setClaimingId] = useState<string | null>(null)
+  // Código que muestra el cliente (QR dinámico / código manual), obligatorio.
+  const [codes, setCodes] = useState<Record<string, string>>({})
 
   const fetchPending = useCallback(async () => {
     setLoading(true)
@@ -55,22 +59,13 @@ export default function PendingRedemptions({ tenantSlug }: Props) {
     fetchPending()
   }, [fetchPending])
 
-  async function handleCopyCode(code: string) {
-    try {
-      await navigator.clipboard.writeText(code)
-      toast.success('Código copiado')
-    } catch {
-      toast.error('No se pudo copiar el código')
-    }
-  }
-
   async function handleClaim(r: PendingRedemption) {
     setClaimingId(r._id)
     try {
       const res = await fetch(`/api/${tenantSlug}/store/redemptions/${r._id}/claim`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ redemptionCode: (codes[r._id] ?? '').trim() }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Error al marcar como reclamado')
@@ -143,6 +138,13 @@ export default function PendingRedemptions({ tenantSlug }: Props) {
                   <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
                     <User size={12} />
                     <span>{r.memberId?.name || 'Miembro'}</span>
+                    {r.fulfillment?.stage === 'arrived' ? (
+                      <Badge className="text-[10px] font-bold bg-emerald-600">
+                        En el local{r.fulfillment.arrivedAt ? ` · ${new Date(r.fulfillment.arrivedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px]">Todavía no llegó</Badge>
+                    )}
                     {r.expiresAt && (
                       <span>
                         · Expira {formatDistanceToNow(new Date(r.expiresAt), { locale: es })}
@@ -152,18 +154,18 @@ export default function PendingRedemptions({ tenantSlug }: Props) {
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={() => handleCopyCode(r.redemptionCode)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl border border-border/60 font-mono text-sm font-semibold hover:bg-muted/50 transition-colors"
-                    title="Copiar código"
-                  >
-                    {r.redemptionCode}
-                    <Copy size={14} />
-                  </button>
+                  <input
+                    value={codes[r._id] ?? ''}
+                    onChange={(e) => setCodes((c) => ({ ...c, [r._id]: e.target.value.toUpperCase() }))}
+                    placeholder={`Código del cliente (…${r.redemptionCode.slice(-4)})`}
+                    aria-label={`Código del canje de ${r.memberId?.name || 'el miembro'}`}
+                    className="h-9 w-56 rounded-xl border border-border/60 bg-background px-3 font-mono text-sm"
+                    autoComplete="off"
+                  />
                   <Button
                     size="sm"
                     onClick={() => handleClaim(r)}
-                    disabled={claimingId === r._id}
+                    disabled={claimingId === r._id || !(codes[r._id] ?? '').trim()}
                     className="rounded-xl"
                   >
                     <CheckCircle2 className="mr-1.5 h-4 w-4" />

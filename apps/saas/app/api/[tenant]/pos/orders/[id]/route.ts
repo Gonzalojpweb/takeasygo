@@ -272,10 +272,13 @@ export const PATCH = posRoute('orders.write', async (ctx, { id }) => {
 
   // Red de beneficios: cuenta cancelada sin cobrar → el cliente recupera su beneficio.
   if (update.status === 'cancelled') {
-    const cancelledOrder = await Order.findOne({ tenantId: ctx.tenantId, locationId: ctx.locationId, posId }).select('tenantId orderNumber posId items.posDiscount').lean()
+    const cancelledOrder = await Order.findOne({ tenantId: ctx.tenantId, locationId: ctx.locationId, posId }).select('tenantId orderNumber posId items.posDiscount items.itemType items.redemptionId').lean()
     if (cancelledOrder) {
       const { releasePosOrderBenefit } = await import('@/lib/network/engine')
       await releasePosOrderBenefit(cancelledOrder as never, { paid: false, actorName: 'POS' })
+      // Canjes del Club de la ronda cancelada: puntos y cupo vuelven.
+      const { revertPosRewardsForOrder } = await import('@/lib/club/pos-rewards')
+      await revertPosRewardsForOrder(cancelledOrder as never, 'Ronda cancelada en el POS')
     }
   }
 

@@ -284,6 +284,8 @@ export interface ITenant extends Document {
     whatsappOrderTransfer?: boolean
     /** WhatsApp en el seguimiento: pagos por Mercado Pago (lo habilita el superadmin). Sin dato = habilitado. */
     whatsappOrderMercadoPago?: boolean
+    /** Aviso por WhatsApp a la sede cuando un cliente llega a retirar un canje (lo activa el superadmin; apagado por defecto). */
+    whatsappRedemptionNotify?: boolean
   }
   /**
    * Feature flags por tenant (clave plana con namespace, ej:
@@ -496,6 +498,12 @@ export interface ITenant extends Document {
     maxRewardsPerOrder?: number
     /** Ubicación asociada a la config de store (null = todas) */
     locationId?: string | null
+    /**
+     * Canje sin compra (10/12/2026): cuándo sale la comanda de cocina.
+     * 'on_accept' = cuando el cajero valida el QR (por defecto);
+     * 'on_arrival' = sola, apenas el cliente marca «Ya estoy en el local».
+     */
+    redemptionKitchenMode?: 'on_accept' | 'on_arrival'
   }
   notifications: {
     whatsappPhone: string | null
@@ -909,6 +917,7 @@ const TenantSchema = new Schema<ITenant>(
       // (habilitado). Ver lib/whatsapp-order-link.ts.
       whatsappOrderTransfer: { type: Boolean, default: undefined },
       whatsappOrderMercadoPago: { type: Boolean, default: undefined },
+      whatsappRedemptionNotify: { type: Boolean, default: false },
     },
     // Feature flags por tenant (ver lib/feature-flags.ts). Mixed para permitir
     // claves planas con namespace (ej: 'multisede.strictLocationId') sin nesting.
@@ -1111,6 +1120,7 @@ const TenantSchema = new Schema<ITenant>(
       enableCheckoutRedemption: { type: Boolean, default: false },
       maxRewardsPerOrder: { type: Number, default: 1, min: 1, max: 5 },
       locationId: { type: String, default: null },
+      redemptionKitchenMode: { type: String, enum: ['on_accept', 'on_arrival'], default: 'on_accept' },
     },
     // ── Transferencia bancaria ─────────────────────────────────────────────
     transfer: {

@@ -19,6 +19,7 @@ import { toPosOrder, recomputeOrderTotals, type SaasOrderItemDraft } from '@/lib
 import { withQuantityKeepingDiscount } from '@/lib/pos-online/discounts'
 import { assertNotPaid, findPosOrder, type PosOrderDoc } from '@/lib/pos-online/orderRepo'
 import { cancelRoundIfEmpty } from '@/lib/pos-online/tableRelease'
+import { redemptionIdsOf, revertRedemptions } from '@/lib/club/pos-rewards'
 
 // ============================================================================
 // PATCH  /api/[tenant]/pos/orders/[id]/items/[productId] — cambia la cantidad
@@ -207,6 +208,9 @@ export const PATCH = posRoute('orders.write', async (ctx, { id, productId }) => 
   if (quantity > 0 && matches.some((m) => m.comboInstanceId)) {
     throw PosError.conflict('Un combo no cambia de cantidad: se quita entero')
   }
+  if (quantity > 0 && matches.some((m) => m.itemType === 'reward')) {
+    throw PosError.conflict('Un canje del Club no cambia de cantidad: se quita entero')
+  }
 
   const auditDetails: Record<string, unknown> = { productId: pid, lineId, quantity }
   // Con lineId: una sola línea. Sin lineId (compatibilidad): la cantidad se
@@ -226,6 +230,8 @@ export const PATCH = posRoute('orders.write', async (ctx, { id, productId }) => 
 
   const saved = await saveItems(ctx, current.posId as string, current.updatedAt, items, voids)
   await applyWaste(ctx, waste, saved)
+  // Canje del Club quitado: puntos y cupo vuelven.
+  if (quantity === 0) await revertRedemptions(ctx.tenantId, redemptionIdsOf(matches), 'Canje quitado de la venta').catch((e) => console.error('[pos/items] revertir canje:', e))
   const final = await cancelRoundIfEmpty(ctx, saved)
 
   await logAudit({
@@ -270,6 +276,8 @@ export const DELETE = posRoute('orders.write', async (ctx, { id, productId }) =>
   const items = before.filter((i) => !matches.includes(i))
   const saved = await saveItems(ctx, current.posId as string, current.updatedAt, items, voids)
   await applyWaste(ctx, waste, saved)
+  // Canje del Club quitado: puntos y cupo vuelven.
+  await revertRedemptions(ctx.tenantId, redemptionIdsOf(matches), 'Canje quitado de la venta').catch((e) => console.error('[pos/items] revertir canje:', e))
   const final = await cancelRoundIfEmpty(ctx, saved)
 
   await logAudit({

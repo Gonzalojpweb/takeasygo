@@ -701,7 +701,8 @@ export function CheckoutProvider({ tenantSlug, locationId, locationPath, mode, c
 
     if (s.loyaltyMember && s.loyaltyConfig?.enabled) {
       dispatch({ type: 'SET_REWARD_LOADING', loading: true })
-      fetch(`/api/${tenantSlug}/store/items?isActive=true`)
+      // 10/12/2026: con la sede, solo premios que se pueden entregar hoy.
+      fetch(`/api/${tenantSlug}/store/items?isActive=true${s.locationId ? `&locationId=${encodeURIComponent(s.locationId)}` : ''}`)
         .then(r => r.json())
         .then(data => {
           if (data.items) dispatch({ type: 'SET_STORE_ITEMS', items: data.items })

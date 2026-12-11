@@ -184,9 +184,12 @@ export function OrderPanel({
                         onChange={onEditNote && (!item.comboInstanceId || item.comboComponent) ? (next) => onEditNote(idx, item.notes ?? "", next) : undefined}
                       />
                       {item.name}
+                      {(item.reward || item.itemType === "reward") && (
+                        <span className="ml-1.5 rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-700" title="Canje del Club: va a $0 y descuenta puntos del socio">CANJE</span>
+                      )}
                     </span>
                     <span className="order-item-total">
-                      {item.comboComponent ? "Incluido" : formatCurrency(item.total)}
+                      {item.comboComponent ? "Incluido" : (item.reward || item.itemType === "reward") ? "Canje" : formatCurrency(item.total)}
                     </span>
                   </div>
                   {item.modifiers && item.modifiers.length > 0 && (
@@ -237,7 +240,7 @@ export function OrderPanel({
                       <MessageSquare size={16} aria-hidden />
                     </button>
                   )}
-                  {onUpdateQuantity && !item.comboInstanceId && (
+                  {onUpdateQuantity && !item.comboInstanceId && !item.reward && item.itemType !== "reward" && (
                     <div className="order-item-qty">
                       <button type="button" onClick={() => onUpdateQuantity(idx, item.quantity - 1)} aria-label={`Uno menos de ${item.name}`}>
                         −
@@ -250,7 +253,7 @@ export function OrderPanel({
                       </button>
                     </div>
                   )}
-                  {(!onUpdateQuantity || item.comboInstanceId) && <span className="order-item-qty">{item.quantity}×</span>}
+                  {(!onUpdateQuantity || item.comboInstanceId || item.reward || item.itemType === "reward") && <span className="order-item-qty">{item.quantity}×</span>}
                   {onRemoveItem && (
                     <button
                       type="button"

@@ -42,6 +42,8 @@ export interface IOrderItem {
   itemKind?: 'dish' | 'product' | 'service'
   promotionId?: string
   storeItemId?: mongoose.Types.ObjectId
+  /** Canje del Club que originó esta línea «CANJE» (POS, 10/12/2026). */
+  redemptionId?: mongoose.Types.ObjectId | null
   comboId?: string
   comboComponent?: boolean
   comboName?: string
@@ -682,6 +684,10 @@ const OrderItemSchema = new Schema<IOrderItem>({
     default: null,
   },
   storeItemId: {
+    type: Schema.Types.ObjectId,
+    default: null,
+  },
+  redemptionId: {
     type: Schema.Types.ObjectId,
     default: null,
   },

@@ -202,6 +202,12 @@ export async function revertRewardRedemptions(order: any, tenant: any, session?:
     const { restoreOnlineRedemption } = await import('@/lib/network/engine')
     await restoreOnlineRedemption(order)
   }
+  // Canjes del Club hechos en el POS (10/12/2026): viven en las líneas
+  // «CANJE» (redemptionId), no en rewardItems. Nunca tira.
+  if (Array.isArray(order?.items) && order.items.some((i: any) => i?.itemType === 'reward' && i?.redemptionId)) {
+    const { revertPosRewardsForOrder } = await import('@/lib/club/pos-rewards')
+    await revertPosRewardsForOrder(order, 'Pedido cancelado')
+  }
   if (!order.rewardItems || order.rewardItems.length === 0) return
 
   const storeItemIds = order.rewardItems.map((r: any) => r.storeItemId).filter(Boolean)
@@ -256,12 +262,14 @@ export async function revertRewardRedemptions(order: any, tenant: any, session?:
     }
   }
 
-  // 3. Restore StoreItem stock
+  // 3. Restore StoreItem stock (solo si el premio tiene cupo: sumar sobre un
+  //    stock null —ilimitado— hacía fallar el $inc).
   for (const reward of order.rewardItems) {
     if (reward.storeItemId) {
+      const item = await StoreItem.findById(reward.storeItemId).select('stock').session(session || null).lean() as { stock?: number | null } | null
       await StoreItem.updateOne(
         { _id: reward.storeItemId },
-        { $inc: { stock: 1, totalRedemptions: -1 } },
+        typeof item?.stock === 'number' ? { $inc: { stock: 1, totalRedemptions: -1 } } : { $inc: { totalRedemptions: -1 } },
         { session }
       )
     }

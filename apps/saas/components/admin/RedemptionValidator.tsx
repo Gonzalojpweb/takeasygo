@@ -111,7 +111,7 @@ export default function RedemptionValidator({ tenantSlug }: Props) {
             <Input
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="TGO-XXXX-XXXX"
+              placeholder="Escaneá el QR o tipeá el código (ABCD1234-123456)"
               className="pl-12 h-14 rounded-2xl border-2 border-border/60 bg-muted/40 focus:border-primary/40 text-lg font-mono tracking-widest"
             />
           </div>

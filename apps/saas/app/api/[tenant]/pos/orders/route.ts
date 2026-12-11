@@ -17,6 +17,9 @@ import { assertOrderAgainstCatalog, loadPosCatalog } from '@/lib/pos-online/cata
 import { applyPosMenuPromos, loadPosMenuDiscounts, totalsAfterPromos } from '@/lib/pos-online/menuPromos'
 import { printedOffline, trustedOfflineAt } from '@/lib/pos-online/offlineReplay'
 import { printRolesForLocation, withPrintRoles } from '@/lib/pos-online/printRoles'
+import mongoose from 'mongoose'
+import { requireManagerApproval } from '@/lib/pos-online/approval'
+import { preparePosRewards, readRewardInput, type PreparedPosRewards } from '@/lib/club/pos-rewards'
 
 // ============================================================================
 // GET  /api/[tenant]/pos/orders — lista (habilita el diff-then-put de M5)
@@ -240,6 +243,27 @@ export const POST = posRoute('orders.write', async (ctx) => {
   // Cocina o barra por ítem (sin esto la comanda no llegaba a las estaciones).
   withPrintRoles(draft.items, await printRolesForLocation(ctx.tenantId, ctx.locationId))
 
+  // Canjes del Club (10/12/2026): línea «CANJE» a $0. Con internet y con
+  // autorización de encargado/admin (el cajero pide el PIN). Descuenta puntos
+  // y cupo y completa la línea con el producto que entrega el premio ANTES
+  // de guardar; si la venta no se guarda, se deshace.
+  const rewardInputs = (input.items ?? []).map((i) => readRewardInput(i.reward))
+  let rewards: PreparedPosRewards | null = null
+  if (rewardInputs.some(Boolean)) {
+    if (offlineAt || ctx.offline) {
+      throw PosError.conflict('Los canjes del Club se hacen con internet: quitá el canje para guardar la venta')
+    }
+    // Canje con puntos en el local: lo autoriza un encargado (el cajero pide
+    // el PIN). El canje hecho en la app se valida con su QR dinámico: no
+    // necesita PIN (con 10 clientes en la fila sería pura fricción).
+    if (rewardInputs.some((r) => r?.storeItemId)) {
+      await requireManagerApproval(ctx, 'club.reward.redeem', 'El canje del Club lo autoriza un encargado')
+    }
+    const orderId = new mongoose.Types.ObjectId()
+    rewards = await preparePosRewards(ctx, { lines: draft.items as never, inputs: rewardInputs, clubPhone: input.clubPhone, orderId, actor: ctx.user.id })
+    ;(draft as SaasOrderDraft & { _id?: mongoose.Types.ObjectId })._id = orderId
+  }
+
   // Multi-rubro: producto y variante del catálogo comercial por línea (stock
   // por variante e identificación del pedido). Solo si el comercio usa catálogo.
   if (await tenantUsesCatalog(ctx.tenantId)) {
@@ -248,21 +272,32 @@ export const POST = posRoute('orders.write', async (ctx) => {
 
   let created
   try {
-    created = await Order.create(draft)
-  } catch (error) {
-    if (isDuplicateKey(error, 'posId')) {
-      // Carrera entre dos reintentos simultáneos: gana el primero.
-      const winner = await findExisting(ctx.tenantId, draft.posId)
-      if (winner) return replayOrConflict(winner, draft)
-      throw error
-    }
-    if (isDuplicateKey(error, 'orderNumber')) {
-      // Colisión del número aleatorio del día: reintenta con otro.
-      draft.orderNumber = generateOrderNumber(ctx.tenantSlug)
+    try {
       created = await Order.create(draft)
-    } else {
-      throw error
+    } catch (error) {
+      if (isDuplicateKey(error, 'posId')) {
+        // Carrera entre dos reintentos simultáneos: gana el primero. Los
+        // canjes de ESTA petición se deshacen (los del ganador quedan).
+        const winner = await findExisting(ctx.tenantId, draft.posId)
+        if (winner) {
+          if (rewards) await rewards.rollback().catch((e) => console.error('[pos/orders] rollback de canjes falló:', e))
+          rewards = null
+          return replayOrConflict(winner, draft)
+        }
+        throw error
+      }
+      if (isDuplicateKey(error, 'orderNumber')) {
+        // Colisión del número aleatorio del día: reintenta con otro.
+        draft.orderNumber = generateOrderNumber(ctx.tenantSlug)
+        created = await Order.create(draft)
+      } else {
+        throw error
+      }
     }
+  } catch (error) {
+    // Sin venta no hay canje: puntos, cupo y códigos vuelven.
+    if (rewards) await rewards.rollback().catch((e) => console.error('[pos/orders] rollback de canjes falló:', e))
+    throw error
   }
 
   // Nace confirmada (enviada a cocina): misma comanda que el PATCH a
@@ -277,7 +312,7 @@ export const POST = posRoute('orders.write', async (ctx) => {
     action: 'pos.order.create',
     entity: 'Order',
     entityId: String(created._id),
-    details: { posId: draft.posId, total: draft.total, source: 'pos' },
+    details: { posId: draft.posId, total: draft.total, source: 'pos', ...(rewards ? { clubRewards: rewards.summary, approvedBy: ctx.approval?.approvedBy ?? null } : {}) },
     request: ctx.request,
     userId: ctx.user.id,
     userRole: ctx.user.role,

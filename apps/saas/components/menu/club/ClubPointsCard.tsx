@@ -60,7 +60,7 @@ export default function ClubPointsCard(props: Props) {
     onPassedChange,
   } = props
   const router = useRouter()
-  const { items, loading } = useStoreItems(tenantSlug)
+  const { items, loading } = useStoreItems(tenantSlug, locationId)
   const cardRef = useRef<HTMLDivElement>(null)
   const phoneRef = useRef<HTMLInputElement>(null)
   const passedCbRef = useRef(onPassedChange)
