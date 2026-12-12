@@ -30,7 +30,7 @@ export interface RawOptionSubGroup {
   fixedCount?: number
   required?: boolean
   priceRule?: string
-  options?: Array<{ name: string; extraPrice?: number; subGroups?: RawOptionSubGroup[] }>
+  options?: Array<{ name: string; extraPrice?: number; imageUrl?: string; subGroups?: RawOptionSubGroup[] }>
 }
 
 export interface RawGroupOption {
@@ -39,6 +39,8 @@ export interface RawGroupOption {
   extraPrice?: number
   /** Familia (sección) de la opción, p. ej. «Chocolates». */
   section?: string
+  /** Foto propia de la opción. */
+  imageUrl?: string
   subGroups?: RawOptionSubGroup[]
 }
 
@@ -108,6 +110,37 @@ export interface RawMenuCategory {
 export interface RawMenu {
   tenantId: { toString(): string } | string
   categories?: RawMenuCategory[]
+  /** Fotos de opciones por nombre (Menu.optionImageRegistry): objeto o Map. */
+  optionImageRegistry?: Record<string, string> | Map<string, string> | null
+}
+
+/** Foto de una opción: la propia o, si no tiene, la del registro por nombre. */
+type OptionImageFor = (name: string, own?: string) => string | undefined
+
+const NO_IMAGES: OptionImageFor = (_name, own) => (own && own.trim() ? own : undefined)
+
+/**
+ * 11/12/2026: el POS no mostraba las fotos de las opciones. La carta online
+ * usa la foto propia de la opción o la del registro por nombre de la carta
+ * (`optionImageRegistry`); el POS ahora recibe la misma. El nombre se busca
+ * exacto y, si no está, sin distinguir mayúsculas ni espacios de más.
+ */
+export function optionImageResolver(registry: RawMenu['optionImageRegistry']): OptionImageFor {
+  const entries: Array<[string, string]> = !registry
+    ? []
+    : registry instanceof Map
+      ? [...registry.entries()]
+      : Object.entries(registry)
+  const exact = new Map<string, string>()
+  const loose = new Map<string, string>()
+  const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
+  for (const [name, url] of entries) {
+    if (typeof url !== 'string' || !url.trim()) continue
+    exact.set(name, url)
+    if (!loose.has(norm(name))) loose.set(norm(name), url)
+  }
+  if (exact.size === 0) return NO_IMAGES
+  return (name, own) => (own && own.trim() ? own : exact.get(name) ?? loose.get(norm(name)))
 }
 
 export interface FlatMenuResult {
@@ -136,17 +169,19 @@ function toGroupType(value: string | undefined): GroupType | undefined {
 // Subgrupos de una opción (profundidad 2 en el catálogo)
 // ---------------------------------------------------------------------------
 
-function flattenSubGroups(groups: RawOptionSubGroup[]): ProductModifier[] {
+function flattenSubGroups(groups: RawOptionSubGroup[], imageFor: OptionImageFor = NO_IMAGES): ProductModifier[] {
   return groups.map((g) => ({
     name: g.name,
     type: toGroupType(g.type),
     fixedCount: g.fixedCount,
     required: g.required ?? false,
     priceRule: toPriceRule(g.priceRule),
-    options: (g.options ?? []).map((o) => ({
-      name: o.name,
-      price: o.extraPrice ?? 0,
-    })),
+    options: (g.options ?? []).map((o) => {
+      const option: ProductModifier['options'][number] = { name: o.name, price: o.extraPrice ?? 0 }
+      const image = imageFor(o.name, o.imageUrl)
+      if (image) option.imageUrl = image
+      return option
+    }),
   }))
 }
 
@@ -163,7 +198,7 @@ function flattenSubGroups(groups: RawOptionSubGroup[]): ProductModifier[] {
 export const VARIANT_GROUP_NAME = 'Variante'
 
 /** Un grupo del catálogo → modificador del POS, sin las opciones desactivadas. */
-function toModifier(g: RawCustomizationGroup, disabledOptions: readonly string[], soldOut: ReadonlySet<string> = new Set()): ProductModifier {
+function toModifier(g: RawCustomizationGroup, disabledOptions: readonly string[], soldOut: ReadonlySet<string> = new Set(), imageFor: OptionImageFor = NO_IMAGES): ProductModifier {
   const type = toGroupType(g.type)
   return {
     name: g.name,
@@ -190,9 +225,11 @@ function toModifier(g: RawCustomizationGroup, disabledOptions: readonly string[]
           price: o.extraPrice ?? 0,
           subGroups:
             o.subGroups && o.subGroups.length > 0
-              ? flattenSubGroups(o.subGroups)
+              ? flattenSubGroups(o.subGroups, imageFor)
               : undefined,
         }
+        const image = imageFor(o.name, o.imageUrl)
+        if (image) option.imageUrl = image
         // Sabores del día: id para marcar/reponer desde el POS, familia y agotado.
         if (id) option.id = id
         if (o.section) option.section = o.section
@@ -216,7 +253,9 @@ function flattenItem(
   /** Agotadas de la categoría: se suman a las del ítem. */
   categorySoldOut: readonly string[] = [],
   /** 21/11/2026: id de la categoría de primer nivel (promos de descuento). */
-  categoryId?: string
+  categoryId?: string,
+  /** 11/12/2026: fotos de las opciones (propia o registro de la carta). */
+  imageFor: OptionImageFor = NO_IMAGES
 ): Product {
   const disabledGroups = item.disabledGroupIds ?? []
   const disabledOptions = item.disabledOptionIds ?? []
@@ -226,7 +265,7 @@ function flattenItem(
     (g) => !disabledGroups.includes(oid(g._id)) && !disabledGroups.includes(g.name)
   )
 
-  const topModifiers = allGroups.map((g) => toModifier(g, disabledOptions, soldOut))
+  const topModifiers = allGroups.map((g) => toModifier(g, disabledOptions, soldOut, imageFor))
 
   // Variantes (no desactivadas y con precio): grupo obligatorio de una sola
   // elección, primero en la hoja. El precio del plato pasa a ser el de la
@@ -261,7 +300,7 @@ function flattenItem(
         return {
           name: v.name,
           price: salonPrice(v) - price,
-          subGroups: own.length > 0 ? own.map((vg) => toModifier(vg, disabledOptions, soldOut)) : undefined,
+          subGroups: own.length > 0 ? own.map((vg) => toModifier(vg, disabledOptions, soldOut, imageFor)) : undefined,
         }
       }),
     }
@@ -320,6 +359,7 @@ export function flattenMenu(doc: RawMenu, opts: FlattenOptions = {}): FlatMenuRe
   const products: Product[] = []
   const categories: MenuCategory[] = []
   const tenantId = oid(doc.tenantId)
+  const imageFor = optionImageResolver(doc.optionImageRegistry)
 
   for (const cat of doc.categories ?? []) {
     const categoryId = oid(cat._id)
@@ -335,7 +375,7 @@ export function flattenMenu(doc: RawMenu, opts: FlattenOptions = {}): FlatMenuRe
 
     const categoryAvailable = cat.isAvailable ?? true
     for (const item of cat.items ?? []) {
-      products.push(flattenItem(item, inheritedGroups, tenantId, cat.name, undefined, categoryAvailable, cat.printRole ?? 'kitchen', cat.soldOutOptionIds ?? [], categoryId))
+      products.push(flattenItem(item, inheritedGroups, tenantId, cat.name, undefined, categoryAvailable, cat.printRole ?? 'kitchen', cat.soldOutOptionIds ?? [], categoryId, imageFor))
     }
 
     // D13 — subcategorías: cada una es una MenuCategory con `parentId`. Sus
@@ -353,7 +393,7 @@ export function flattenMenu(doc: RawMenu, opts: FlattenOptions = {}): FlatMenuRe
       })
       const subGroups = [...inheritedGroups, ...(sub.customizationGroups ?? [])]
       for (const item of sub.items ?? []) {
-        products.push(flattenItem(item, subGroups, tenantId, cat.name, subId, categoryAvailable, sub.printRole ?? cat.printRole ?? 'kitchen', cat.soldOutOptionIds ?? [], categoryId))
+        products.push(flattenItem(item, subGroups, tenantId, cat.name, subId, categoryAvailable, sub.printRole ?? cat.printRole ?? 'kitchen', cat.soldOutOptionIds ?? [], categoryId, imageFor))
       }
     }
   }

@@ -292,10 +292,13 @@ function GroupSection({ group: g, sel, active, shake, onPick, onFocus }: {
           {g.options.map((o, i) => {
             const on = sel[g.key] === o.name
             return (
-              <button key={o.name} type="button" className={`pcs-card${on ? " on" : ""}`} aria-pressed={on} onClick={() => onPick(g, o.name)}>
+              <button key={o.name} type="button" className={`pcs-card${on ? " on" : ""}${o.imageUrl ? " pcs-card--img" : ""}`} aria-pressed={on} onClick={() => onPick(g, o.name)}>
                 {i < 9 && <span className="pcs-kbd" aria-hidden>{i + 1}</span>}
-                <b>{o.name}</b>
-                {g.key !== "__half_type" && <small>{priceTag(o.price)}</small>}
+                {o.imageUrl && <OptionThumb url={o.imageUrl} className="pcs-opt-img" />}
+                <span className="pcs-card-text">
+                  <b>{o.name}</b>
+                  {g.key !== "__half_type" && <small>{priceTag(o.price)}</small>}
+                </span>
               </button>
             )
           })}
@@ -309,7 +312,8 @@ function GroupSection({ group: g, sel, active, shake, onPick, onFocus }: {
             const on = cur.includes(o.name)
             const full = !on && g.max !== undefined && g.max > 1 && cur.length >= g.max
             return (
-              <button key={o.name} type="button" className={`pcs-tog${on ? " on" : ""}`} aria-pressed={on} disabled={full} onClick={() => onPick(g, o.name)}>
+              <button key={o.name} type="button" className={`pcs-tog${on ? " on" : ""}${o.imageUrl ? " pcs-tog--img" : ""}`} aria-pressed={on} disabled={full} onClick={() => onPick(g, o.name)}>
+                {o.imageUrl && <OptionThumb url={o.imageUrl} className="pcs-tog-img" />}
                 {o.name} <small>{priceTag(o.price)}</small>
                 {on ? <Check size={14} strokeWidth={3} aria-hidden /> : i < 9 && <span className="pcs-kbd" aria-hidden>{i + 1}</span>}
               </button>
@@ -340,4 +344,14 @@ function GroupSection({ group: g, sel, active, shake, onPick, onFocus }: {
       )}
     </section>
   )
+}
+
+/**
+ * Foto de una opción (11/12/2026). Miniatura de Cloudinary, carga diferida;
+ * si la imagen falla, desaparece sin romper la tarjeta.
+ */
+function OptionThumb({ url, className }: { url: string; className: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
+  return <img className={className} src={menuThumbUrl(url, 120)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
 }

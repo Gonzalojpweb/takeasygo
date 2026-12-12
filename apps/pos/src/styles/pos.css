@@ -4123,6 +4123,26 @@ body.is-resizing-panel .ros-app { transition: none; }
 .psel-chip.active { background: var(--primary-action); border-color: var(--primary-action); color: #fff; }
 .psel-chip--popular:not(.active) svg { color: var(--brand-orange); }
 .psel-subchips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-top: calc(-1 * var(--sp-1)); }
+.psel-subchips::-webkit-scrollbar { display: none; }
+
+/* 11/12/2026: chips con mouse — flechas ‹ › en los bordes cuando la fila desborda.
+   En pantallas táctiles (sin puntero fino) no se muestran: ahí se arrastra con el dedo. */
+.psel-chips-wrap { position: relative; }
+.psel-chips-wrap--sub { margin-top: calc(-1 * var(--sp-1)); }
+.psel-chips-wrap--sub .psel-subchips { margin-top: 0; }
+.psel-chips.is-dragging, .psel-subchips.is-dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+.psel-chips-arrow {
+  position: absolute; top: 50%; z-index: 2; transform: translateY(-50%);
+  display: none; place-items: center; width: 34px; height: 34px; padding: 0;
+  border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--text-primary);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .14); cursor: pointer;
+}
+.psel-chips-arrow:hover { border-color: var(--primary-action); color: var(--primary-action); }
+.psel-chips-arrow--left { left: -6px; }
+.psel-chips-arrow--right { right: -6px; }
+@media (hover: hover) and (pointer: fine) {
+  .psel-chips-arrow { display: grid; }
+}
 .psel-subchip {
   flex-shrink: 0; min-height: 38px; padding: 0 var(--sp-3); border: 1px solid transparent; border-radius: 999px;
   background: var(--surface-secondary); font: inherit; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium);
@@ -4361,6 +4381,13 @@ body.is-resizing-panel .ros-app { transition: none; }
 }
 .pcs-kbd { position: absolute; top: 7px; right: 9px; font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
 .pcs-card.on .pcs-kbd { display: none; }
+
+/* Fotos de opciones (11/12/2026) */
+.pcs-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pcs-card--img { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--sp-3); padding-left: 8px; }
+.pcs-opt-img { flex: none; width: 52px; height: 52px; border-radius: 10px; object-fit: cover; background: var(--surface-muted, #f1f1f4); }
+.pcs-tog--img { padding-left: 4px; }
+.pcs-tog-img { flex: none; width: 38px; height: 38px; border-radius: 50%; object-fit: cover; background: var(--surface-muted, #f1f1f4); }
 
 /* Elegir varias: chips */
 .pcs-togs { display: flex; flex-wrap: wrap; gap: var(--sp-2); }

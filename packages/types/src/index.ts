@@ -292,6 +292,8 @@ export interface ModifierOption {
   section?: string
   /** Agotada hoy: no se puede elegir hasta que alguien la reponga. */
   soldOut?: boolean
+  /** Foto de la opción (la propia o la del registro por nombre de la carta). */
+  imageUrl?: string
 }
 
 // ============================================================================

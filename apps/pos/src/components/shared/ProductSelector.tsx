@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { Product, MenuCategory } from "@takeasygo/types"
 import { searchItems, type SearchFieldInput } from "@takeasygo/business/browser"
-import { ChevronLeft, Search, SlidersHorizontal, Star, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Search, SlidersHorizontal, Star, X } from "lucide-react"
 import { formatCurrency } from "../../utils/format"
 import { isCoarsePointer } from "../../utils/touch"
 import { menuThumbUrl } from "../../utils/images"
@@ -10,6 +10,7 @@ import { OptionAvailabilitySheet } from "./OptionAvailabilitySheet"
 import { Highlight } from "./Highlight"
 import type { ProductConfigDraft } from "./ProductConfigSheet"
 import { findByCode, presetForVariant } from "../../utils/catalog-scan"
+import { useHorizontalScroller } from "../../hooks/useHorizontalScroller"
 
 // ============================================================================
 // Selector de productos (Fase B, 2026-10)
@@ -401,6 +402,12 @@ export const ProductSelector = memo(function ProductSelector({
     chipsRef.current?.querySelector<HTMLElement>(".psel-chip.active")?.scrollIntoView({ block: "nearest", inline: "nearest" })
   }, [activeChipKey])
 
+  // 11/12/2026: con mouse (sin pantalla táctil) la fila se mueve con la rueda,
+  // arrastrando o con las flechas ‹ ›.
+  const chipsScroll = useHorizontalScroller(chipsRef, [topCategories.length, hasPopular])
+  const subchipsRef = useRef<HTMLDivElement>(null)
+  const subchipsScroll = useHorizontalScroller(subchipsRef, [subcategories.length, selectedTop?.id, Boolean(query), showingPopular])
+
   return (
     <div className={`psel${showImages ? " psel--images" : ""}`} ref={rootRef}>
       <div className="psel-head">
@@ -458,6 +465,12 @@ export const ProductSelector = memo(function ProductSelector({
           )}
         </div>
 
+        <div className="psel-chips-wrap">
+        {chipsScroll.canLeft && (
+          <button type="button" className="psel-chips-arrow psel-chips-arrow--left" tabIndex={-1} aria-label="Ver categorías anteriores" onClick={() => chipsScroll.scrollByPage(-1)}>
+            <ChevronLeft size={18} aria-hidden />
+          </button>
+        )}
         <div className="psel-chips" ref={chipsRef} role="toolbar" aria-label="Categorías">
           {hasPopular && (
             <button type="button" className={`psel-chip psel-chip--popular${showingPopular ? " active" : ""}`} onClick={() => selectCategory(POPULAR)}
@@ -482,9 +495,21 @@ export const ProductSelector = memo(function ProductSelector({
             )
           })}
         </div>
+        {chipsScroll.canRight && (
+          <button type="button" className="psel-chips-arrow psel-chips-arrow--right" tabIndex={-1} aria-label="Ver más categorías" onClick={() => chipsScroll.scrollByPage(1)}>
+            <ChevronRight size={18} aria-hidden />
+          </button>
+        )}
+        </div>
 
         {!query && !showingPopular && selectedTop && subcategories.length > 0 && (
-          <div className="psel-subchips" role="group" aria-label={`Subcategorías de ${selectedTop.name}`}>
+          <div className="psel-chips-wrap psel-chips-wrap--sub">
+          {subchipsScroll.canLeft && (
+            <button type="button" className="psel-chips-arrow psel-chips-arrow--left" tabIndex={-1} aria-label="Ver subcategorías anteriores" onClick={() => subchipsScroll.scrollByPage(-1)}>
+              <ChevronLeft size={16} aria-hidden />
+            </button>
+          )}
+          <div className="psel-subchips" ref={subchipsRef} role="group" aria-label={`Subcategorías de ${selectedTop.name}`}>
             {subcategories.map((sub) => (
               <button key={sub.id} type="button" className={`psel-subchip${activeSub === sub.id ? " active" : ""}`}
                 aria-pressed={activeSub === sub.id}
@@ -492,6 +517,12 @@ export const ProductSelector = memo(function ProductSelector({
                 {sub.name}
               </button>
             ))}
+          </div>
+          {subchipsScroll.canRight && (
+            <button type="button" className="psel-chips-arrow psel-chips-arrow--right" tabIndex={-1} aria-label="Ver más subcategorías" onClick={() => subchipsScroll.scrollByPage(1)}>
+              <ChevronRight size={16} aria-hidden />
+            </button>
+          )}
           </div>
         )}
       </div>

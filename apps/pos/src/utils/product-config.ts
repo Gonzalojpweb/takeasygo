@@ -33,6 +33,8 @@ export type GroupKind = "single" | "multi" | "fixed" | "half"
 export interface ViewOption {
   name: string
   price: number
+  /** Foto de la opción (11/12/2026): se muestra en la hoja si existe. */
+  imageUrl?: string
 }
 
 export interface ViewGroup {
@@ -85,7 +87,7 @@ function toView(g: ProductModifier, key: string, parentLabel?: string): ViewGrou
     required: kind === "fixed" || Boolean(g.required),
     max: max && max > 0 ? max : undefined,
     // Agotadas hoy («Disponibles hoy»): no se ofrecen al cajero.
-    options: g.options.filter((o) => !o.soldOut).map((o) => ({ name: o.name, price: o.price })),
+    options: g.options.filter((o) => !o.soldOut).map((o) => (o.imageUrl ? { name: o.name, price: o.price, imageUrl: o.imageUrl } : { name: o.name, price: o.price })),
     priceRule: g.priceRule ?? "sum",
     parentLabel,
     source: g,
